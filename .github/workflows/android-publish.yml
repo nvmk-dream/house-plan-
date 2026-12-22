@@ -71,13 +71,24 @@ jobs:
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.UPLOAD_KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
+          DEBUG_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           STORE_PWD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           KEY_PWD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
         run: |
           if [ -f "debug.keystore.base64" ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "Decoded single debug.keystore from debug.keystore.base64"
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || true
+            echo "Decoded debug.keystore from debug.keystore.base64"
           fi
+          if [ ! -s "debug.keystore" ] && [ -n "$DEBUG_B64" ]; then
+            echo "$DEBUG_B64" | tr -d '\r\n ' | base64 -d > debug.keystore || true
+            echo "Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+          fi
+          if [ ! -s "debug.keystore" ]; then
+            rm -f debug.keystore
+            keytool -genkeypair -noprompt -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated debug.keystore via keytool"
+          fi
+
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PWD" ] && [ -n "$KEY_PWD" ]; then
             echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
             echo "has_release_key=true" >> "$GITHUB_OUTPUT"
@@ -129,14 +140,17 @@ jobs:
           echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
 
           mkdir -p release-artifacts
-          if [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/PlanCraft-${TAG}-debug.apk"
+          DEBUG_APK="$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1 || true)"
+          if [ -n "$DEBUG_APK" ] && [ -f "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" "release-artifacts/PlanCraft-${TAG}-debug.apk"
           fi
-          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/PlanCraft-${TAG}-release.apk"
+          RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$RELEASE_APK" ] && [ -f "$RELEASE_APK" ]; then
+            cp "$RELEASE_APK" "release-artifacts/PlanCraft-${TAG}-release.apk"
           fi
-          if [ -f "app/build/outputs/bundle/release/app-release.aab" ]; then
-            cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/PlanCraft-${TAG}-release.aab"
+          RELEASE_AAB="$(find app/build/outputs/bundle/release -maxdepth 2 -name '*.aab' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$RELEASE_AAB" ] && [ -f "$RELEASE_AAB" ]; then
+            cp "$RELEASE_AAB" "release-artifacts/PlanCraft-${TAG}-release.aab"
           fi
           ls -lh release-artifacts/
 
