@@ -1,0 +1,205 @@
+package com.example.model
+
+import androidx.compose.ui.graphics.Color
+import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class UnitSystem(val shortLabel: String) {
+    METERS("m"),
+    FEET("ft")
+}
+
+enum class EditorTool {
+    SELECT,
+    DRAW_ROOM,
+    PLACE_DOOR,
+    PLACE_WINDOW,
+    MEASURE
+}
+
+enum class WallSide {
+    TOP,
+    RIGHT,
+    BOTTOM,
+    LEFT
+}
+
+enum class OpeningKind(val label: String) {
+    DOOR_SINGLE("Single Door"),
+    DOOR_DOUBLE("Double Door"),
+    DOOR_SLIDING("Sliding Door"),
+    WINDOW("Window")
+}
+
+enum class RoomType(
+    val displayName: String,
+    val fillLight: Color,
+    val fillDark: Color,
+    val accent: Color
+) {
+    LIVING(
+        "Living Room",
+        Color(0xFFE7F0FA),
+        Color(0xFF16324F),
+        Color(0xFF1B5299)
+    ),
+    BEDROOM(
+        "Bedroom",
+        Color(0xFFEAF4EE),
+        Color(0xFF15382C),
+        Color(0xFF15803D)
+    ),
+    KITCHEN(
+        "Kitchen",
+        Color(0xFFFEF4E4),
+        Color(0xFF3E2D14),
+        Color(0xFFD97706)
+    ),
+    BATHROOM(
+        "Bathroom",
+        Color(0xFFE5F6FA),
+        Color(0xFF133642),
+        Color(0xFF0E7490)
+    ),
+    DINING(
+        "Dining",
+        Color(0xFFF4ECFA),
+        Color(0xFF2D1E40),
+        Color(0xFF7C3AED)
+    ),
+    STUDY(
+        "Study / Office",
+        Color(0xFFEDF2F7),
+        Color(0xFF1D2C3D),
+        Color(0xFF475569)
+    ),
+    BALCONY(
+        "Balcony / Porch",
+        Color(0xFFEFF7E9),
+        Color(0xFF1F3818),
+        Color(0xFF4D7C0F)
+    ),
+    HALLWAY(
+        "Hallway",
+        Color(0xFFF3F4F6),
+        Color(0xFF1E293B),
+        Color(0xFF64748B)
+    )
+}
+
+data class RoomItem(
+    val id: String,
+    val name: String,
+    val type: RoomType,
+    val x: Float,      // World meters (left)
+    val y: Float,      // World meters (top)
+    val width: Float,  // World meters
+    val height: Float  // World meters
+) {
+    val areaSqMeters: Float get() = width * height
+    val right: Float get() = x + width
+    val bottom: Float get() = y + height
+    val centerX: Float get() = x + width / 2f
+    val centerY: Float get() = y + height / 2f
+}
+
+data class OpeningItem(
+    val id: String,
+    val roomId: String,
+    val wallSide: WallSide,
+    val offsetRatio: Float,   // 0.1f..0.9f along wall length
+    val widthMeters: Float,   // e.g. 0.9m for single door, 1.5m for window
+    val kind: OpeningKind,
+    val swingInward: Boolean = true,
+    val swingFlip: Boolean = false
+) {
+    val isDoor: Boolean get() = kind != OpeningKind.WINDOW
+}
+
+data class DimensionLine(
+    val id: String,
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val note: String = ""
+) {
+    val lengthMeters: Float get() = hypot(endX - startX, endY - startY)
+}
+
+data class PlanSnapshot(
+    val planName: String,
+    val rooms: List<RoomItem>,
+    val openings: List<OpeningItem>,
+    val dimensions: List<DimensionLine>
+)
+
+sealed interface Selection {
+    data object None : Selection
+    data class Room(val id: String) : Selection
+    data class Opening(val id: String) : Selection
+    data class Dimension(val id: String) : Selection
+}
+
+enum class ResizeHandle {
+    TOP_LEFT,
+    TOP_RIGHT,
+    BOTTOM_LEFT,
+    BOTTOM_RIGHT
+}
+
+object DimensionFormatter {
+    private const val METERS_TO_FEET = 3.28084f
+    private const val SQ_METERS_TO_SQ_FEET = 10.7639f
+
+    fun formatLength(meters: Float, unit: UnitSystem): String {
+        return when (unit) {
+            UnitSystem.METERS -> String.format(Locale.US, "%.2f m", meters)
+            UnitSystem.FEET -> {
+                val totalInches = (meters * METERS_TO_FEET * 12f).roundToInt()
+                val feet = totalInches / 12
+                val inches = totalInches % 12
+                if (inches == 0) "${feet}'" else "${feet}' ${inches}\""
+            }
+        }
+    }
+
+    fun formatLengthCompact(meters: Float, unit: UnitSystem): String {
+        return when (unit) {
+            UnitSystem.METERS -> String.format(Locale.US, "%.1fm", meters)
+            UnitSystem.FEET -> {
+                val totalInches = (meters * METERS_TO_FEET * 12f).roundToInt()
+                val feet = totalInches / 12
+                val inches = totalInches % 12
+                if (inches == 0) "${feet}'" else "${feet}'${inches}\""
+            }
+        }
+    }
+
+    fun formatArea(sqMeters: Float, unit: UnitSystem): String {
+        return when (unit) {
+            UnitSystem.METERS -> String.format(Locale.US, "%.1f m²", sqMeters)
+            UnitSystem.FEET -> {
+                val sqFt = (sqMeters * SQ_METERS_TO_SQ_FEET).roundToInt()
+                "$sqFt sq ft"
+            }
+        }
+    }
+
+    fun snapValue(meters: Float, unit: UnitSystem, snapEnabled: Boolean): Float {
+        if (!snapEnabled) return meters
+        val step = when (unit) {
+            UnitSystem.METERS -> 0.25f
+            UnitSystem.FEET -> 1f / METERS_TO_FEET // 1 ft grid snap
+        }
+        return (meters / step).roundToInt() * step
+    }
+
+    fun gridStepMeters(unit: UnitSystem): Float = when (unit) {
+        UnitSystem.METERS -> 0.25f
+        UnitSystem.FEET -> 1f / METERS_TO_FEET
+    }
+
+    fun majorGridMultiple(): Int = 4 // Every 1.0m or 4ft
+}

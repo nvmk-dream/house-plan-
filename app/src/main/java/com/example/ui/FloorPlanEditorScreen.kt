@@ -1,0 +1,562 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DoorFront
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Rectangle
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Window
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.PlanExporter
+import com.example.model.DimensionFormatter
+import com.example.model.EditorTool
+import com.example.model.OpeningKind
+import com.example.model.RoomType
+
+private data class ToolNavItem(
+    val tool: EditorTool,
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String
+)
+
+private val EditorTools = listOf(
+    ToolNavItem(EditorTool.SELECT, "Select", Icons.Rounded.NearMe, "tool_select"),
+    ToolNavItem(EditorTool.DRAW_ROOM, "Room", Icons.Rounded.Rectangle, "tool_room"),
+    ToolNavItem(EditorTool.PLACE_DOOR, "Door", Icons.Rounded.DoorFront, "tool_door"),
+    ToolNavItem(EditorTool.PLACE_WINDOW, "Window", Icons.Rounded.Window, "tool_window"),
+    ToolNavItem(EditorTool.MEASURE, "Measure", Icons.Rounded.Straighten, "tool_measure")
+)
+
+@Composable
+fun FloorPlanEditorScreen(
+    viewModel: FloorPlanViewModel,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var showRoomEditSheet by remember { mutableStateOf(false) }
+    var showPlansSheet by remember { mutableStateOf(false) }
+    var canvasWidthPx by remember { mutableFloatStateOf(1080f) }
+    var canvasHeightPx by remember { mutableFloatStateOf(1600f) }
+    var basePxPerMeter by remember { mutableFloatStateOf(100f) }
+    var didInitialFit by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isExpandedLayout = maxWidth >= 720.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (!isExpandedLayout) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                        tonalElevation = 4.dp
+                    ) {
+                        EditorTools.forEach { item ->
+                            NavigationBarItem(
+                                selected = uiState.activeTool == item.tool,
+                                onClick = { viewModel.selectTool(item.tool) },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label, maxLines = 1) },
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isExpandedLayout) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    ) {
+                        Spacer(Modifier.height(12.dp))
+                        EditorTools.forEach { item ->
+                            NavigationRailItem(
+                                selected = uiState.activeTool == item.tool,
+                                onClick = { viewModel.selectTool(item.tool) },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label) },
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    // 1. Full-bleed interactive 2D drafting canvas
+                    FloorPlanCanvas(
+                        uiState = uiState,
+                        onCanvasSizeMeasured = { w, h, basePx ->
+                            canvasWidthPx = w
+                            canvasHeightPx = h
+                            basePxPerMeter = basePx
+                            if (!didInitialFit) {
+                                didInitialFit = true
+                                viewModel.fitToPlan(w, h, basePx)
+                            }
+                        },
+                        onTapWorld = { pt, rad -> viewModel.onCanvasTap(pt, rad) },
+                        onDragStartWorld = { pt, rad -> viewModel.onDragStart(pt, rad) },
+                        onDragMoveWorld = { delta, curr -> viewModel.onDragMove(delta, curr) },
+                        onDragEndWorld = { viewModel.onDragEnd() },
+                        isDraggingItem = { viewModel.isDraggingCanvasItem() },
+                        onCameraTransform = { zoomDelta, panDelta ->
+                            viewModel.updateCamera(zoomDelta, panDelta)
+                        }
+                    )
+
+                    // 2. Top Drafting Header + Sub-toolbar
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TopDraftingBar(
+                            uiState = uiState,
+                            onUndo = viewModel::undo,
+                            onRedo = viewModel::redo,
+                            onToggleUnit = viewModel::toggleUnitSystem,
+                            onToggleBlueprint = viewModel::toggleBlueprintMode,
+                            onOpenPlans = { showPlansSheet = true }
+                        )
+
+                        ToolContextStrip(
+                            uiState = uiState,
+                            onSelectRoomType = viewModel::setActiveRoomType,
+                            onDropQuickRoom = viewModel::addQuickRoom,
+                            onSelectDoorKind = viewModel::setActiveDoorKind,
+                            onDismissHint = viewModel::clearStatusBanner
+                        )
+                    }
+
+                    // 3. Right-edge Camera & Grid Controls
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            tonalElevation = 4.dp,
+                            shadowElevation = 4.dp,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton(
+                                    onClick = viewModel::zoomIn,
+                                    modifier = Modifier.testTag("zoom_in_button")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Zoom in")
+                                }
+                                IconButton(
+                                    onClick = { viewModel.fitToPlan(canvasWidthPx, canvasHeightPx, basePxPerMeter) },
+                                    modifier = Modifier.testTag("fit_plan_button")
+                                ) {
+                                    Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit plan to screen")
+                                }
+                                IconButton(
+                                    onClick = viewModel::zoomOut,
+                                    modifier = Modifier.testTag("zoom_out_button")
+                                ) {
+                                    Icon(Icons.Rounded.Remove, contentDescription = "Zoom out")
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            tonalElevation = 4.dp,
+                            shadowElevation = 4.dp,
+                            color = if (uiState.snapToGrid) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                            }
+                        ) {
+                            IconButton(
+                                onClick = viewModel::toggleSnapToGrid,
+                                modifier = Modifier.testTag("toggle_snap_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.GridOn,
+                                    contentDescription = "Toggle grid snap",
+                                    tint = if (uiState.snapToGrid) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. Bottom Contextual Selection Inspector
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.selectedRoom != null ||
+                            uiState.selectedOpening != null ||
+                            uiState.selectedDimension != null,
+                        enter = slideInVertically { it / 2 } + fadeIn(),
+                        exit = slideOutVertically { it / 2 } + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        SelectedElementBar(
+                            selectedRoom = uiState.selectedRoom,
+                            selectedOpening = uiState.selectedOpening,
+                            selectedDimension = uiState.selectedDimension,
+                            unitSystem = uiState.unitSystem,
+                            onEditRoomClick = { showRoomEditSheet = true },
+                            onDuplicateRoomClick = viewModel::duplicateSelectedRoom,
+                            onFlipDoorClick = viewModel::flipSelectedDoorSwing,
+                            onChangeOpeningWidth = { newW ->
+                                val op = uiState.selectedOpening ?: return@SelectedElementBar
+                                viewModel.updateSelectedOpening(op.kind, newW, op.swingInward, op.swingFlip)
+                            },
+                            onCycleDoorKind = {
+                                val op = uiState.selectedOpening ?: return@SelectedElementBar
+                                val nextKind = when (op.kind) {
+                                    OpeningKind.DOOR_SINGLE -> OpeningKind.DOOR_DOUBLE
+                                    OpeningKind.DOOR_DOUBLE -> OpeningKind.DOOR_SLIDING
+                                    OpeningKind.DOOR_SLIDING -> OpeningKind.DOOR_SINGLE
+                                    OpeningKind.WINDOW -> OpeningKind.WINDOW
+                                }
+                                viewModel.updateSelectedOpening(nextKind, op.widthMeters, op.swingInward, op.swingFlip)
+                            },
+                            onDeleteClick = viewModel::deleteSelection
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRoomEditSheet) {
+        val room = uiState.selectedRoom
+        if (room != null) {
+            RoomEditorBottomSheet(
+                room = room,
+                unitSystem = uiState.unitSystem,
+                onDismiss = { showRoomEditSheet = false },
+                onApply = viewModel::updateSelectedRoom
+            )
+        } else {
+            showRoomEditSheet = false
+        }
+    }
+
+    if (showPlansSheet) {
+        PlansAndExportSheet(
+            planName = uiState.planName,
+            savedPlans = uiState.savedPlans,
+            onDismiss = { showPlansSheet = false },
+            onRenamePlan = viewModel::updatePlanName,
+            onSavePlan = viewModel::saveCurrentPlan,
+            onLoadTemplate = { tpl ->
+                viewModel.loadTemplate(tpl)
+                viewModel.fitToPlan(canvasWidthPx, canvasHeightPx, basePxPerMeter)
+            },
+            onLoadSavedPlan = { meta ->
+                viewModel.loadSavedPlan(meta)
+                viewModel.fitToPlan(canvasWidthPx, canvasHeightPx, basePxPerMeter)
+            },
+            onDeleteSavedPlan = viewModel::deleteSavedPlan,
+            onExportPng = { PlanExporter.sharePlanPng(context, uiState) },
+            onExportJson = { PlanExporter.sharePlanJson(context, uiState, viewModel.exportPlanJson()) }
+        )
+    }
+}
+
+@Composable
+private fun TopDraftingBar(
+    uiState: FloorPlanUiState,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onToggleUnit: () -> Unit,
+    onToggleBlueprint: () -> Unit,
+    onOpenPlans: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        tonalElevation = 5.dp,
+        shadowElevation = 5.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = uiState.planName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val area = DimensionFormatter.formatArea(uiState.totalAreaSqMeters, uiState.unitSystem)
+                Text(
+                    text = "${uiState.rooms.size} rooms • $area",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleUnit)
+                    .testTag("unit_toggle_button")
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = uiState.unitSystem.shortLabel.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onUndo,
+                enabled = uiState.canUndo,
+                modifier = Modifier.testTag("undo_button")
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
+            }
+
+            IconButton(
+                onClick = onRedo,
+                enabled = uiState.canRedo,
+                modifier = Modifier.testTag("redo_button")
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+            }
+
+            IconButton(
+                onClick = onToggleBlueprint,
+                modifier = Modifier.testTag("blueprint_mode_button")
+            ) {
+                Icon(
+                    imageVector = if (uiState.isBlueprintMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = "Toggle blueprint theme"
+                )
+            }
+
+            IconButton(
+                onClick = onOpenPlans,
+                modifier = Modifier.testTag("open_plans_button")
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = "Templates and export")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolContextStrip(
+    uiState: FloorPlanUiState,
+    onSelectRoomType: (RoomType) -> Unit,
+    onDropQuickRoom: (RoomType) -> Unit,
+    onSelectDoorKind: (OpeningKind) -> Unit,
+    onDismissHint: () -> Unit
+) {
+    when (uiState.activeTool) {
+        EditorTool.DRAW_ROOM -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(RoomType.entries) { type ->
+                        FilterChip(
+                            selected = uiState.activeRoomType == type,
+                            onClick = { onSelectRoomType(type) },
+                            label = { Text(type.displayName) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(type.accent)
+                                )
+                            }
+                        )
+                    }
+                }
+                HintBanner(
+                    text = "Drag on grid to draw ${uiState.activeRoomType.displayName} • or tap +Drop",
+                    actionLabel = "+ Drop",
+                    onAction = { onDropQuickRoom(uiState.activeRoomType) }
+                )
+            }
+        }
+
+        EditorTool.PLACE_DOOR -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val doorKinds = listOf(
+                    OpeningKind.DOOR_SINGLE,
+                    OpeningKind.DOOR_DOUBLE,
+                    OpeningKind.DOOR_SLIDING
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    doorKinds.forEach { kind ->
+                        FilterChip(
+                            selected = uiState.activeDoorKind == kind,
+                            onClick = { onSelectDoorKind(kind) },
+                            label = { Text(kind.label) }
+                        )
+                    }
+                }
+                HintBanner(text = "Tap on any room wall to place a door")
+            }
+        }
+
+        EditorTool.PLACE_WINDOW -> {
+            HintBanner(text = "Tap on any room wall to place a window")
+        }
+
+        EditorTool.MEASURE -> {
+            HintBanner(text = "Drag between corners or grid points to measure distance")
+        }
+
+        EditorTool.SELECT -> {
+            uiState.statusBanner?.let { banner ->
+                HintBanner(text = banner, actionLabel = "OK", onAction = onDismissHint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HintBanner(
+    text: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (actionLabel != null && onAction != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onAction)
+                        .testTag("hint_action_button")
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}

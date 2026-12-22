@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">PlanCraft</string>
+    <string name="tool_select">Select</string>
+    <string name="tool_room">Room</string>
+    <string name="tool_door">Door</string>
+    <string name="tool_window">Window</string>
+    <string name="tool_measure">Measure</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_snap">Grid Snap</string>
+    <string name="action_templates">Templates</string>
+    <string name="action_export">Export</string>
+    <string name="action_clear">Clear Plan</string>
+    <string name="action_save">Save Plan</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_duplicate">Duplicate</string>
+</resources>

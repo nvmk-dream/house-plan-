@@ -1,0 +1,6 @@
+{
+  "name": "PlanCraft",
+  "description": "2D housing floor plan editor for drawing rooms, placing doors and windows, and measuring dimensions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
