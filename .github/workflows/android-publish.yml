@@ -1,0 +1,126 @@
+name: Build & Publish Android Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0). Leave empty for auto tag.'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Build, Sign & Publish APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & Accept Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Single Signing Keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.UPLOAD_KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
+          STORE_PWD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_PWD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+        run: |
+          if [ -f "debug.keystore.base64" ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Decoded single debug.keystore from debug.keystore.base64"
+          fi
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PWD" ] && [ -n "$KEY_PWD" ]; then
+            echo "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
+            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+            echo "Prepared release upload keystore (my-upload-key.jks)"
+          else
+            echo "has_release_key=false" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secrets not set; publishing with single debug.keystore"
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Resolve Gradle Runner
+        id: gradle_runner
+        run: |
+          if [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Unit Tests
+        run: ${{ steps.gradle_runner.outputs.cmd }} :app:testDebugUnitTest --no-daemon
+
+      - name: Build Debug APK (Single Debug Key)
+        run: ${{ steps.gradle_runner.outputs.cmd }} :app:assembleDebug --no-daemon
+
+      - name: Build Signed Release APK & AAB (Single Upload Key)
+        if: steps.keystore.outputs.has_release_key == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+        run: ${{ steps.gradle_runner.outputs.cmd }} :app:assembleRelease :app:bundleRelease --no-daemon
+
+      - name: Determine Release Tag & Stage Artifacts
+        id: release
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          else
+            TAG="v1.0.${{ github.run_number }}"
+          fi
+          echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+
+          mkdir -p release-artifacts
+          if [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/PlanCraft-${TAG}-debug.apk"
+          fi
+          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/PlanCraft-${TAG}-release.apk"
+          fi
+          if [ -f "app/build/outputs/bundle/release/app-release.aab" ]; then
+            cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/PlanCraft-${TAG}-release.aab"
+          fi
+          ls -lh release-artifacts/
+
+      - name: Upload Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: plancraft-${{ steps.release.outputs.tag_name }}
+          path: release-artifacts/*
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag_name }}
+          name: "PlanCraft ${{ steps.release.outputs.tag_name }}"
+          prerelease: ${{ github.event.inputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: release-artifacts/*
