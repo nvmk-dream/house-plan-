@@ -55,6 +55,8 @@ data class FloorPlanUiState(
     val openings: List<OpeningItem> = emptyList(),
     val dimensions: List<DimensionLine> = emptyList(),
     val removedWalls: List<WallCut> = emptyList(),
+    val facingDirection: com.example.model.FacingDirection = com.example.model.FacingDirection.EAST,
+    val vastuEnabled: Boolean = true,
     val activeTool: EditorTool = EditorTool.SELECT,
     val activeRoomType: RoomType = RoomType.HALL,
     val activeDoorKind: OpeningKind = OpeningKind.DOOR_SINGLE,
@@ -125,6 +127,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = initial.openings,
                 dimensions = initial.dimensions,
                 removedWalls = initial.removedWalls,
+                facingDirection = initial.facingDirection,
+                vastuEnabled = initial.vastuEnabled,
                 savedPlans = repository.listSavedPlans()
             )
         }
@@ -138,7 +142,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             rooms = s.rooms,
             openings = s.openings,
             dimensions = s.dimensions,
-            removedWalls = s.removedWalls
+            removedWalls = s.removedWalls,
+            facingDirection = s.facingDirection,
+            vastuEnabled = s.vastuEnabled
         )
     }
 
@@ -160,6 +166,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snapshot.openings,
                 dimensions = snapshot.dimensions,
                 removedWalls = snapshot.removedWalls,
+                facingDirection = snapshot.facingDirection,
+                vastuEnabled = snapshot.vastuEnabled,
                 selectedWallTarget = null,
                 draftOpeningPreview = null,
                 selection = if (clearSelection) Selection.None else it.selection,
@@ -198,6 +206,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = generated.openings,
                 dimensions = generated.dimensions,
                 removedWalls = generated.removedWalls,
+                facingDirection = generated.facingDirection,
+                vastuEnabled = generated.vastuEnabled,
                 selection = Selection.None,
                 activeTool = EditorTool.SELECT,
                 isDoorPanelOpen = false,
@@ -1373,6 +1383,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snap.openings,
                 dimensions = snap.dimensions,
                 removedWalls = snap.removedWalls,
+                facingDirection = snap.facingDirection,
+                vastuEnabled = snap.vastuEnabled,
                 selectedWallTarget = null,
                 isDoorPanelOpen = false,
                 isWallRemovePanelOpen = false,
@@ -1406,6 +1418,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snap.openings,
                 dimensions = snap.dimensions,
                 removedWalls = snap.removedWalls,
+                facingDirection = snap.facingDirection,
+                vastuEnabled = snap.vastuEnabled,
                 selectedWallTarget = null,
                 isDoorPanelOpen = false,
                 isWallRemovePanelOpen = false,

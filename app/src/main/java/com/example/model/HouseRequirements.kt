@@ -26,6 +26,7 @@ data class HouseRequirements(
     val plotLengthText: String = "40",
     val houseType: HouseType = HouseType.BHK_2,
     val facingDirection: FacingDirection = FacingDirection.EAST,
+    val vastuEnabled: Boolean = true,
     val floors: Int = 1,
     val bedrooms: Int = 2,
     val bedroomsWithAttachedBath: Int = 1,

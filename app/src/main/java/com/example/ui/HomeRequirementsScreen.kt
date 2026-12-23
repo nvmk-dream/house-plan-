@@ -63,18 +63,23 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -249,44 +254,31 @@ fun HomeRequirementsScreen(
                         )
                     }
 
-                    Box {
-                        IconButton(
-                            onClick = { showSettingsMenu = true },
-                            modifier = Modifier.testTag("home_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = Color.White
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showSettingsMenu,
-                            onDismissRequest = { showSettingsMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "Unit: ${
-                                            if (uiState.unitSystem == UnitSystem.FEET) "Feet (ft)" else "Meters (m)"
-                                        }"
-                                    )
-                                },
-                                onClick = {
-                                    onToggleUnit()
-                                    showSettingsMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Open 2D Canvas Editor") },
-                                onClick = {
-                                    showSettingsMenu = false
-                                    onOpenCurrentEditor()
-                                }
-                            )
-                        }
+                    IconButton(
+                        onClick = { showSettingsMenu = true },
+                        modifier = Modifier.testTag("home_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = Color.White
+                        )
                     }
                 }
+            }
+
+            if (showSettingsMenu) {
+                HomeSettingsDialog(
+                    req = uiState.requirements,
+                    unitSystem = uiState.unitSystem,
+                    onUpdateRequirements = onUpdateRequirements,
+                    onToggleUnit = onToggleUnit,
+                    onOpenEditor = {
+                        showSettingsMenu = false
+                        onOpenCurrentEditor()
+                    },
+                    onDismiss = { showSettingsMenu = false }
+                )
             }
 
             when (activeTab) {
@@ -630,6 +622,77 @@ private fun HomeRequirementsBody(
                 }
             }
 
+            // Row 2.5: Vastu Shastra Switch
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (req.vastuEnabled) Color(0xFFFFFBEB) else Color.White,
+                border = BorderStroke(
+                    1.dp,
+                    if (req.vastuEnabled) Color(0xFFFCD34D) else Color(0xFFCBD5E1)
+                ),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onUpdateRequirements { it.copy(vastuEnabled = !it.vastuEnabled) }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (req.vastuEnabled) Color(0xFFFEF3C7) else Color(0xFFF1F5F9),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.TempleHindu,
+                                contentDescription = null,
+                                tint = if (req.vastuEnabled) Color(0xFFB45309) else Color(0xFF64748B),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Vastu Shastra House Plan",
+                            fontWeight = FontWeight.Bold,
+                            color = if (req.vastuEnabled) Color(0xFF78350F) else Color(0xFF1E293B),
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = if (req.vastuEnabled) {
+                                "Pooja: NE • Kitchen: SE • Master: SW • Hall: ${req.facingDirection.label}"
+                            } else {
+                                "Off — Standard layout with Hall facing ${req.facingDirection.label}"
+                            },
+                            fontSize = 11.5.sp,
+                            color = if (req.vastuEnabled) Color(0xFF92400E) else Color(0xFF64748B),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = req.vastuEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateRequirements { it.copy(vastuEnabled = enabled) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = ActionGreen,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = Color(0xFF94A3B8)
+                        ),
+                        modifier = Modifier.testTag("vastu_switch")
+                    )
+                }
+            }
+
             // Row 3: Number of Floors + Bedrooms
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -683,52 +746,6 @@ private fun HomeRequirementsBody(
                 testTagPrefix = "attached_bath",
                 modifier = Modifier.fillMaxWidth()
             )
-
-            // Row 5: Kitchen | Bathroom | Hall
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StepperCard(
-                    title = "Kitchen",
-                    icon = Icons.Rounded.Kitchen,
-                    value = req.kitchens,
-                    min = 0,
-                    max = 4,
-                    onValueChange = { v -> onUpdateRequirements { it.copy(kitchens = v) } },
-                    containerColor = CardBlueTint,
-                    borderColor = CardBlueBorder,
-                    compact = true,
-                    testTagPrefix = "kitchen",
-                    modifier = Modifier.weight(1f)
-                )
-                StepperCard(
-                    title = "Bathroom",
-                    icon = Icons.Rounded.Shower,
-                    value = req.bathrooms,
-                    min = 0,
-                    max = 6,
-                    onValueChange = { v -> onUpdateRequirements { it.copy(bathrooms = v) } },
-                    containerColor = CardBlueTint,
-                    borderColor = CardBlueBorder,
-                    compact = true,
-                    testTagPrefix = "bathroom",
-                    modifier = Modifier.weight(1f)
-                )
-                StepperCard(
-                    title = "Hall",
-                    icon = Icons.Rounded.Weekend,
-                    value = req.halls,
-                    min = 0,
-                    max = 4,
-                    onValueChange = { v -> onUpdateRequirements { it.copy(halls = v) } },
-                    containerColor = CardBlueTint,
-                    borderColor = CardBlueBorder,
-                    compact = true,
-                    testTagPrefix = "hall",
-                    modifier = Modifier.weight(1f)
-                )
-            }
 
             // Row 6: Pooja Room + Budget (Approx.)
             Row(
@@ -1423,6 +1440,147 @@ private fun AboutTabBody(onOpenEditor: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = ActionGreenDark)
                 ) {
                     Text("Open 2D Plan Editor")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSettingsDialog(
+    req: HouseRequirements,
+    unitSystem: UnitSystem,
+    onUpdateRequirements: ((HouseRequirements) -> HouseRequirements) -> Unit,
+    onToggleUnit: () -> Unit,
+    onOpenEditor: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_settings_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = null,
+                            tint = HeaderRoyalBlue
+                        )
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = HeaderRoyalBlue
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CardBlueTint,
+                        border = BorderStroke(1.dp, CardBlueBorder),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleUnit)
+                            .testTag("settings_unit_toggle")
+                    ) {
+                        Text(
+                            text = if (unitSystem == UnitSystem.FEET) "Unit: Feet" else "Unit: Meters",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = HeaderRoyalBlue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                Text(
+                    text = "Core Rooms (Default: 1)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1E293B)
+                )
+
+                StepperCard(
+                    title = "Hall",
+                    icon = Icons.Rounded.Weekend,
+                    value = req.halls,
+                    min = 0,
+                    max = 4,
+                    onValueChange = { v -> onUpdateRequirements { it.copy(halls = v) } },
+                    containerColor = CardBlueTint,
+                    borderColor = CardBlueBorder,
+                    testTagPrefix = "settings_hall",
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                StepperCard(
+                    title = "Kitchen",
+                    icon = Icons.Rounded.Kitchen,
+                    value = req.kitchens,
+                    min = 0,
+                    max = 4,
+                    onValueChange = { v -> onUpdateRequirements { it.copy(kitchens = v) } },
+                    containerColor = CardBlueTint,
+                    borderColor = CardBlueBorder,
+                    testTagPrefix = "settings_kitchen",
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                StepperCard(
+                    title = "Common Bathroom",
+                    icon = Icons.Rounded.Shower,
+                    value = req.bathrooms,
+                    min = 0,
+                    max = 6,
+                    onValueChange = { v -> onUpdateRequirements { it.copy(bathrooms = v) } },
+                    containerColor = CardBlueTint,
+                    borderColor = CardBlueBorder,
+                    testTagPrefix = "settings_common_bathroom",
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenEditor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Open Editor", maxLines = 1)
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = HeaderRoyalBlue),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_done_button")
+                    ) {
+                        Text("Done")
+                    }
                 }
             }
         }

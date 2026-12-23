@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.model.DimensionLine
+import com.example.model.FacingDirection
 import com.example.model.LandSize
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
@@ -101,6 +102,8 @@ class PlanRepository(context: Context) {
     fun toJson(snapshot: PlanSnapshot): String {
         val root = JSONObject()
         root.put("planName", snapshot.planName)
+        root.put("facingDirection", snapshot.facingDirection.name)
+        root.put("vastuEnabled", snapshot.vastuEnabled)
         root.put(
             "landSize",
             JSONObject().apply {
@@ -258,13 +261,20 @@ class PlanRepository(context: Context) {
             )
         }
 
+        val facingDirection = runCatching {
+            FacingDirection.valueOf(root.optString("facingDirection", FacingDirection.EAST.name))
+        }.getOrDefault(FacingDirection.EAST)
+        val vastuEnabled = root.optBoolean("vastuEnabled", true)
+
         return PlanSnapshot(
             planName = planName,
             landSize = landSize,
             rooms = rooms,
             openings = openings,
             dimensions = dimensions,
-            removedWalls = removedWalls
+            removedWalls = removedWalls,
+            facingDirection = facingDirection,
+            vastuEnabled = vastuEnabled
         )
     }
 }

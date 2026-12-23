@@ -39,6 +39,7 @@ import com.example.R
 import com.example.model.DimensionFormatter
 import com.example.model.DimensionLine
 import com.example.model.EditorTool
+import com.example.model.FacingDirection
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
 import com.example.model.PlanGeometry
@@ -288,6 +289,38 @@ fun FloorPlanCanvas(
                     label = landLLabel,
                     lineColor = plotBorderColor,
                     badgeBgColor = plotBorderColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
+                )
+
+                // Facing Road Indicator + North Compass Badge
+                val roadBadgeColor = if (isBlueprint) Color(0xFF0284C7) else Color(0xFF0A3987)
+                val roadGap = 44f * density.density
+                val roadCenter = when (uiState.facingDirection) {
+                    FacingDirection.NORTH -> Offset(landTl.x + landSizePx.width / 2f, landTl.y - roadGap)
+                    FacingDirection.SOUTH -> Offset(landTl.x + landSizePx.width / 2f, landTl.y + landSizePx.height + 20f * density.density)
+                    FacingDirection.EAST -> Offset(landTl.x + landSizePx.width + 42f * density.density, landTl.y + landSizePx.height / 2f)
+                    FacingDirection.WEST -> Offset(landTl.x - roadGap - 22f * density.density, landTl.y + landSizePx.height / 2f)
+                }
+                val roadLabel = if (uiState.vastuEnabled) {
+                    "${uiState.facingDirection.label.uppercase()} ROAD • VASTU"
+                } else {
+                    "${uiState.facingDirection.label.uppercase()} ROAD"
+                }
+                drawFloatingBadge(
+                    center = roadCenter,
+                    text = roadLabel,
+                    bgColor = roadBadgeColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
+                )
+
+                // Compact North Compass Arrow outside Top-Right of Land
+                val compassCenter = Offset(landTl.x + landSizePx.width + 24f * density.density, landTl.y + 18f * density.density)
+                drawFloatingBadge(
+                    center = compassCenter,
+                    text = "N ↑",
+                    bgColor = if (isBlueprint) Color(0xFF334155) else Color(0xFF1E293B),
                     monoTypeface = monoTypeface,
                     densityScale = density.density
                 )

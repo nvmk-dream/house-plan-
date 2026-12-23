@@ -144,4 +144,79 @@ class PlanGeometryTest {
         assertEquals(true, PlanGeometry.isOpeningAffectedByWallCut(livingRoom, door, cutHit))
         assertEquals(false, PlanGeometry.isOpeningAffectedByWallCut(livingRoom, door, cutMiss))
     }
+
+    @Test
+    fun requirementsDefaults_hallKitchenCommonBathDefaultToOne() {
+        val req = com.example.model.HouseRequirements()
+        assertEquals(1, req.halls)
+        assertEquals(1, req.kitchens)
+        assertEquals(1, req.bathrooms)
+        assertEquals(true, req.vastuEnabled)
+    }
+
+    @Test
+    fun facingDirection_movesHallToSelectedSideAcrossAllFourDirections() {
+        val directions = listOf(
+            com.example.model.FacingDirection.NORTH,
+            com.example.model.FacingDirection.SOUTH,
+            com.example.model.FacingDirection.EAST,
+            com.example.model.FacingDirection.WEST
+        )
+        for (vastu in listOf(true, false)) {
+            val centers = directions.associateWith { dir ->
+                val req = com.example.model.HouseRequirements(
+                    facingDirection = dir,
+                    vastuEnabled = vastu,
+                    bedrooms = 2,
+                    kitchens = 1,
+                    halls = 1,
+                    bathrooms = 1,
+                    poojaRooms = 1
+                )
+                val snap = com.example.data.PlanGenerator.generateFromRequirements(req, UnitSystem.FEET)
+                val hall = snap.rooms.first { it.type == RoomType.HALL }
+                hall.centerX to hall.centerY
+            }
+            val northY = centers.getValue(com.example.model.FacingDirection.NORTH).second
+            val southY = centers.getValue(com.example.model.FacingDirection.SOUTH).second
+            val westX = centers.getValue(com.example.model.FacingDirection.WEST).first
+            val eastX = centers.getValue(com.example.model.FacingDirection.EAST).first
+
+            assertEquals(true, northY < southY)
+            assertEquals(true, westX < eastX)
+        }
+    }
+
+    @Test
+    fun vastuEnabled_placesPoojaNeKitchenSeAndMasterSw() {
+        for (dir in com.example.model.FacingDirection.entries) {
+            val req = com.example.model.HouseRequirements(
+                facingDirection = dir,
+                vastuEnabled = true,
+                bedrooms = 2,
+                bedroomsWithAttachedBath = 1,
+                kitchens = 1,
+                halls = 1,
+                bathrooms = 1,
+                poojaRooms = 1
+            )
+            val snap = com.example.data.PlanGenerator.generateFromRequirements(req, UnitSystem.FEET)
+            val halfW = snap.landSize.widthMeters / 2f
+            val halfH = snap.landSize.heightMeters / 2f
+
+            val pooja = snap.rooms.first { it.type == RoomType.POOJA }
+            val kitchen = snap.rooms.first { it.type == RoomType.KITCHEN }
+            val master = snap.rooms.first { it.name == "Master Bedroom" }
+
+            // NE (Top-Right)
+            assertEquals(true, pooja.centerX > halfW)
+            assertEquals(true, pooja.centerY < halfH)
+            // SE (Bottom-Right)
+            assertEquals(true, kitchen.centerX > halfW)
+            assertEquals(true, kitchen.centerY > halfH)
+            // SW (Bottom-Left)
+            assertEquals(true, master.centerX < halfW)
+            assertEquals(true, master.centerY > halfH)
+        }
+    }
 }

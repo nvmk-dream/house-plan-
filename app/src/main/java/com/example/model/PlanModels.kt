@@ -204,7 +204,9 @@ data class PlanSnapshot(
     val rooms: List<RoomItem>,
     val openings: List<OpeningItem>,
     val dimensions: List<DimensionLine>,
-    val removedWalls: List<WallCut> = emptyList()
+    val removedWalls: List<WallCut> = emptyList(),
+    val facingDirection: FacingDirection = FacingDirection.EAST,
+    val vastuEnabled: Boolean = true
 )
 
 sealed interface Selection {
