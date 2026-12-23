@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.DimensionFormatter
+import com.example.model.ExtendWallTarget
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
 import com.example.model.SelectedWallTarget
@@ -745,6 +748,242 @@ fun WallRemovePanel(
                     Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Remove")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WallExtendPanel(
+    target: ExtendWallTarget?,
+    unitSystem: UnitSystem,
+    onDirectionChange: (extendFromEnd: Boolean) -> Unit,
+    onLengthChange: (meters: Float) -> Unit,
+    onExtendClick: () -> Unit,
+    onCancelClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val emerald = Color(0xFF059669)
+    val emeraldBg = Color(0xFFD1FAE5)
+    var lengthText by remember(target?.coordMeters, target?.wallStartMeters, unitSystem) {
+        mutableStateOf(
+            DimensionFormatter.formatEditableNumber(
+                target?.extensionMeters ?: if (unitSystem == UnitSystem.FEET) 1.2192f else 1.0f,
+                unitSystem
+            )
+        )
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("wall_extend_panel"),
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        border = BorderStroke(1.dp, emerald.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInFull,
+                    contentDescription = null,
+                    tint = emerald,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Wall Extension",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (target != null) emeraldBg else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    val badgeText = if (target != null) {
+                        "+ ${DimensionFormatter.formatLength(target.extensionMeters, unitSystem)}"
+                    } else {
+                        "Tap wall or drag"
+                    }
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (target != null) Color(0xFF065F46) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (target == null) {
+                Text(
+                    text = "Tap any wall in the 2D Floor Plan to extend its end, or drag from any corner to draw a straight wall extension.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                // Direction (Left/Right or Top/Bottom)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Extend Side:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val startLabel = if (target.isHorizontal) "Left End" else "Top End"
+                    val endLabel = if (target.isHorizontal) "Right End" else "Bottom End"
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (!target.extendFromEnd) emeraldBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onDirectionChange(false) }
+                            .testTag("wall_extend_start_chip")
+                    ) {
+                        Text(
+                            text = startLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (!target.extendFromEnd) FontWeight.Bold else FontWeight.Medium,
+                            color = if (!target.extendFromEnd) Color(0xFF065F46) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (target.extendFromEnd) emeraldBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onDirectionChange(true) }
+                            .testTag("wall_extend_end_chip")
+                    ) {
+                        Text(
+                            text = endLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (target.extendFromEnd) FontWeight.Bold else FontWeight.Medium,
+                            color = if (target.extendFromEnd) Color(0xFF065F46) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                // Length Presets + Direct Input
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val presets = if (unitSystem == UnitSystem.FEET) {
+                        listOf("1'" to 1f, "2'" to 2f, "3'" to 3f, "4'" to 4f, "5'" to 5f, "6'" to 6f, "8'" to 8f, "10'" to 10f)
+                    } else {
+                        listOf("0.5m" to 0.5f, "1m" to 1f, "1.5m" to 1.5f, "2m" to 2f, "3m" to 3f, "4m" to 4f)
+                    }
+                    items(presets) { (label, valUnit) ->
+                        val mVal = DimensionFormatter.toMeters(valUnit, unitSystem)
+                        val active = kotlin.math.abs(target.extensionMeters - mVal) < 0.04f
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) emeraldBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    onLengthChange(mVal)
+                                    lengthText = DimensionFormatter.formatEditableNumber(mVal, unitSystem)
+                                }
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color(0xFF065F46) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = lengthText,
+                        onValueChange = { raw ->
+                            lengthText = raw
+                            raw.toFloatOrNull()?.let { parsed ->
+                                val m = DimensionFormatter.toMeters(parsed, unitSystem).coerceIn(0.15f, 30f)
+                                onLengthChange(m)
+                            }
+                        },
+                        label = { Text("Extend (${unitSystem.shortLabel})") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .width(120.dp)
+                            .testTag("wall_extend_length_input")
+                    )
+
+                    Slider(
+                        value = target.extensionMeters.coerceIn(0.3f, 6.0f),
+                        onValueChange = { newM ->
+                            val snapped = DimensionFormatter.snapValue(newM, unitSystem, true).coerceIn(0.3f, 6.0f)
+                            onLengthChange(snapped)
+                            lengthText = DimensionFormatter.formatEditableNumber(snapped, unitSystem)
+                        },
+                        valueRange = 0.3f..6.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = emerald,
+                            activeTrackColor = emerald
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("wall_extend_slider")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCancelClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wall_extend_cancel_button")
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = onExtendClick,
+                    enabled = target != null && target.extensionMeters >= 0.15f,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = emerald,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("wall_extend_confirm_button")
+                ) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Extend")
                 }
             }
         }

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Rectangle
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Straighten
@@ -93,7 +94,8 @@ private val EditorTools = listOf(
     ToolNavItem(EditorTool.DRAW_ROOM, "Room", "Draw Room", Icons.Rounded.Rectangle, "tool_room"),
     ToolNavItem(EditorTool.PLACE_DOOR, "Door", "Door Selection", Icons.Rounded.DoorFront, "tool_door"),
     ToolNavItem(EditorTool.PLACE_WINDOW, "Window", "Place Window", Icons.Rounded.Window, "tool_window"),
-    ToolNavItem(EditorTool.WALL_REMOVE, "Wall Cut", "Wall Remove", Icons.Rounded.ContentCut, "tool_wall_remove"),
+    ToolNavItem(EditorTool.WALL_REMOVE, "Cut", "Wall Remove", Icons.Rounded.ContentCut, "tool_wall_remove"),
+    ToolNavItem(EditorTool.WALL_EXTEND, "Extend", "Wall Extension", Icons.Rounded.OpenInFull, "tool_wall_extend"),
     ToolNavItem(EditorTool.MEASURE, "Measure", "Measure", Icons.Rounded.Straighten, "tool_measure")
 )
 
@@ -140,7 +142,7 @@ fun FloorPlanEditorScreen(
                                         text = item.label,
                                         maxLines = 1,
                                         softWrap = false,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
@@ -300,7 +302,8 @@ fun FloorPlanEditorScreen(
                     // 4. Bottom Docked Tool Panels & Contextual Selection Inspector (above Bottom Toolbar)
                     val showDoorPanel = uiState.isDoorPanelOpen
                     val showWallPanel = uiState.isWallRemovePanelOpen && !showDoorPanel
-                    val showSelectionBar = !showDoorPanel && !showWallPanel && (
+                    val showWallExtendPanel = uiState.isWallExtendPanelOpen && !showDoorPanel && !showWallPanel
+                    val showSelectionBar = !showDoorPanel && !showWallPanel && !showWallExtendPanel && (
                         uiState.selectedRoom != null ||
                             uiState.selectedOpening != null ||
                             uiState.selectedDimension != null
@@ -343,6 +346,21 @@ fun FloorPlanEditorScreen(
                                 onRangeChange = viewModel::updateSelectedWallRange,
                                 onRemoveClick = viewModel::removeSelectedWallSegment,
                                 onCancelClick = viewModel::cancelWallRemove
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showWallExtendPanel,
+                            enter = slideInVertically { it / 2 } + fadeIn(),
+                            exit = slideOutVertically { it / 2 } + fadeOut()
+                        ) {
+                            WallExtendPanel(
+                                target = uiState.extendWallTarget,
+                                unitSystem = uiState.unitSystem,
+                                onDirectionChange = viewModel::setExtendWallDirection,
+                                onLengthChange = viewModel::setExtendWallLength,
+                                onExtendClick = viewModel::confirmExtendWall,
+                                onCancelClick = viewModel::cancelWallExtend
                             )
                         }
 
@@ -680,6 +698,12 @@ private fun ToolContextStrip(
         EditorTool.WALL_REMOVE -> {
             if (uiState.selectedWallTarget == null) {
                 HintBanner(text = "Tap or drag along a wall in the plan to select its removal length")
+            }
+        }
+
+        EditorTool.WALL_EXTEND -> {
+            if (uiState.extendWallTarget == null) {
+                HintBanner(text = "Tap a wall end to extend, or drag from a corner to draw a wall extension")
             }
         }
 

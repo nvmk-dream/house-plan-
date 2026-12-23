@@ -12,6 +12,7 @@ import com.example.model.AttachedBathCorner
 import com.example.model.DimensionFormatter
 import com.example.model.DimensionLine
 import com.example.model.EditorTool
+import com.example.model.ExtendWallTarget
 import com.example.model.HouseRequirements
 import com.example.model.LandSize
 import com.example.model.OpeningItem
@@ -25,6 +26,7 @@ import com.example.model.SelectedWallTarget
 import com.example.model.Selection
 import com.example.model.UnitSystem
 import com.example.model.WallCut
+import com.example.model.WallExtension
 import com.example.model.WallSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +57,7 @@ data class FloorPlanUiState(
     val openings: List<OpeningItem> = emptyList(),
     val dimensions: List<DimensionLine> = emptyList(),
     val removedWalls: List<WallCut> = emptyList(),
+    val extendedWalls: List<WallExtension> = emptyList(),
     val facingDirection: com.example.model.FacingDirection = com.example.model.FacingDirection.EAST,
     val vastuEnabled: Boolean = true,
     val activeTool: EditorTool = EditorTool.SELECT,
@@ -69,6 +72,9 @@ data class FloorPlanUiState(
     val draftOpeningPreview: OpeningItem? = null,
     val selectedWallTarget: SelectedWallTarget? = null,
     val isWallRemovePanelOpen: Boolean = false,
+    val extendWallTarget: ExtendWallTarget? = null,
+    val isWallExtendPanelOpen: Boolean = false,
+    val draftExtendLine: WallExtension? = null,
     val selection: Selection = Selection.None,
     val unitSystem: UnitSystem = UnitSystem.FEET,
     val snapToGrid: Boolean = true,
@@ -113,6 +119,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     private var measureStartWorld: Offset? = null
     private var wallDragSegment: com.example.model.WallSegment? = null
     private var wallDragStartRatio: Float = 0f
+    private var extendStartWorld: Offset? = null
 
     private val _uiState = MutableStateFlow(FloorPlanUiState())
     val uiState: StateFlow<FloorPlanUiState> = _uiState.asStateFlow()
@@ -128,6 +135,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = initial.openings,
                 dimensions = initial.dimensions,
                 removedWalls = initial.removedWalls,
+                extendedWalls = initial.extendedWalls,
                 facingDirection = initial.facingDirection,
                 vastuEnabled = initial.vastuEnabled,
                 savedPlans = repository.listSavedPlans()
@@ -144,6 +152,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             openings = s.openings,
             dimensions = s.dimensions,
             removedWalls = s.removedWalls,
+            extendedWalls = s.extendedWalls,
             facingDirection = s.facingDirection,
             vastuEnabled = s.vastuEnabled
         )
@@ -167,9 +176,12 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snapshot.openings,
                 dimensions = snapshot.dimensions,
                 removedWalls = snapshot.removedWalls,
+                extendedWalls = snapshot.extendedWalls,
                 facingDirection = snapshot.facingDirection,
                 vastuEnabled = snapshot.vastuEnabled,
                 selectedWallTarget = null,
+                extendWallTarget = null,
+                draftExtendLine = null,
                 draftOpeningPreview = null,
                 selection = if (clearSelection) Selection.None else it.selection,
                 canUndo = undoStack.isNotEmpty(),
@@ -207,6 +219,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = generated.openings,
                 dimensions = generated.dimensions,
                 removedWalls = generated.removedWalls,
+                extendedWalls = generated.extendedWalls,
                 facingDirection = generated.facingDirection,
                 vastuEnabled = generated.vastuEnabled,
                 selection = Selection.None,
@@ -217,6 +230,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 draftOpeningPreview = null,
                 isWallRemovePanelOpen = false,
                 selectedWallTarget = null,
+                isWallExtendPanelOpen = false,
+                extendWallTarget = null,
+                draftExtendLine = null,
                 canUndo = false,
                 canRedo = false,
                 statusBanner = "Generated ${generated.planName}"
@@ -259,6 +275,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                     draftOpeningPreview = null,
                     isWallRemovePanelOpen = false,
                     selectedWallTarget = null,
+                    isWallExtendPanelOpen = false,
+                    extendWallTarget = null,
+                    draftExtendLine = null,
                     draftRoom = null,
                     draftMeasure = null,
                     statusBanner = null
@@ -267,6 +286,26 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 EditorTool.WALL_REMOVE -> state.copy(
                     activeTool = EditorTool.WALL_REMOVE,
                     isWallRemovePanelOpen = true,
+                    selectedWallTarget = null,
+                    isWallExtendPanelOpen = false,
+                    extendWallTarget = null,
+                    draftExtendLine = null,
+                    isDoorPanelOpen = false,
+                    isDoorPlacementArmed = false,
+                    editingOpeningId = null,
+                    draftOpeningPreview = null,
+                    selection = Selection.None,
+                    draftRoom = null,
+                    draftMeasure = null,
+                    statusBanner = null
+                )
+
+                EditorTool.WALL_EXTEND -> state.copy(
+                    activeTool = EditorTool.WALL_EXTEND,
+                    isWallExtendPanelOpen = true,
+                    extendWallTarget = null,
+                    draftExtendLine = null,
+                    isWallRemovePanelOpen = false,
                     selectedWallTarget = null,
                     isDoorPanelOpen = false,
                     isDoorPlacementArmed = false,
@@ -286,6 +325,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                     draftOpeningPreview = null,
                     isWallRemovePanelOpen = false,
                     selectedWallTarget = null,
+                    isWallExtendPanelOpen = false,
+                    extendWallTarget = null,
+                    draftExtendLine = null,
                     draftRoom = null,
                     draftMeasure = null,
                     statusBanner = null
@@ -464,6 +506,58 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setExtendWallDirection(extendFromEnd: Boolean) {
+        _uiState.update { s ->
+            val current = s.extendWallTarget ?: return@update s
+            s.copy(extendWallTarget = current.copy(extendFromEnd = extendFromEnd))
+        }
+    }
+
+    fun setExtendWallLength(meters: Float) {
+        val safeMeters = meters.coerceIn(0.15f, 30f)
+        _uiState.update { s ->
+            val current = s.extendWallTarget ?: return@update s
+            s.copy(extendWallTarget = current.copy(extensionMeters = safeMeters))
+        }
+    }
+
+    fun confirmExtendWall() {
+        val state = _uiState.value
+        val target = state.extendWallTarget ?: return
+        if (target.extensionMeters < 0.15f) return
+
+        pushUndoSnapshot(currentSnapshot())
+        val extStart = min(target.previewStartMeters, target.previewEndMeters)
+        val extEnd = max(target.previewStartMeters, target.previewEndMeters)
+        val newExt = WallExtension(
+            id = "we_${UUID.randomUUID().toString().take(8)}",
+            isHorizontal = target.isHorizontal,
+            coordMeters = target.coordMeters,
+            startMeters = extStart,
+            endMeters = extEnd
+        )
+        val extLenLabel = DimensionFormatter.formatLengthCompact(newExt.lengthMeters, state.unitSystem)
+        _uiState.update {
+            it.copy(
+                extendedWalls = it.extendedWalls + newExt,
+                extendWallTarget = null,
+                statusBanner = "Extended wall by $extLenLabel"
+            )
+        }
+    }
+
+    fun cancelWallExtend() {
+        _uiState.update {
+            it.copy(
+                extendWallTarget = null,
+                draftExtendLine = null,
+                isWallExtendPanelOpen = false,
+                activeTool = EditorTool.SELECT,
+                statusBanner = null
+            )
+        }
+    }
+
     fun toggleUnitSystem() {
         _uiState.update {
             val next = if (it.unitSystem == UnitSystem.FEET) UnitSystem.METERS else UnitSystem.FEET
@@ -511,7 +605,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun fitToPlan(canvasWidthPx: Float, canvasHeightPx: Float, basePxPerMeter: Float) {
         val state = _uiState.value
-        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize)
+        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize, state.extendedWalls)
         val availW = (canvasWidthPx * 0.76f).coerceAtLeast(120f)
         val availH = (canvasHeightPx * 0.62f).coerceAtLeast(120f)
         val zoomX = availW / (bounds.width * basePxPerMeter)
@@ -588,7 +682,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                     worldPoint = worldPoint,
                     rooms = state.rooms,
                     removedWalls = state.removedWalls,
-                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f)
+                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f),
+                    extendedWalls = state.extendedWalls
                 )
                 if (wallSeg != null) {
                     _uiState.update {
@@ -610,6 +705,41 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                         it.copy(
                             selectedWallTarget = null,
                             statusBanner = "Tap directly on a wall to select it for removal"
+                        )
+                    }
+                }
+            }
+
+            EditorTool.WALL_EXTEND -> {
+                val wallSeg = PlanGeometry.findNearestSelectableWallSegment(
+                    worldPoint = worldPoint,
+                    rooms = state.rooms,
+                    removedWalls = state.removedWalls,
+                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f),
+                    extendedWalls = state.extendedWalls
+                )
+                if (wallSeg != null) {
+                    val ratio = PlanGeometry.projectPointAlongWallSegment(worldPoint, wallSeg)
+                    val defaultExt = if (state.unitSystem == UnitSystem.FEET) 1.2192f else 1.0f
+                    _uiState.update {
+                        it.copy(
+                            extendWallTarget = ExtendWallTarget(
+                                isHorizontal = wallSeg.isHorizontal,
+                                coordMeters = wallSeg.coordMeters,
+                                wallStartMeters = wallSeg.startMeters,
+                                wallEndMeters = wallSeg.endMeters,
+                                extendFromEnd = ratio >= 0.5f,
+                                extensionMeters = defaultExt
+                            ),
+                            isWallExtendPanelOpen = true,
+                            statusBanner = null
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            extendWallTarget = null,
+                            statusBanner = "Tap any wall end to extend, or drag from a corner"
                         )
                     }
                 }
@@ -678,6 +808,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         drawStartWorld = null
         measureStartWorld = null
         wallDragSegment = null
+        extendStartWorld = null
 
         when (state.activeTool) {
             EditorTool.SELECT -> {
@@ -736,7 +867,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                     worldPoint = worldPoint,
                     rooms = state.rooms,
                     removedWalls = state.removedWalls,
-                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f)
+                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f),
+                    extendedWalls = state.extendedWalls
                 )
                 if (wallSeg != null) {
                     wallDragSegment = wallSeg
@@ -754,6 +886,27 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                             isWallRemovePanelOpen = true
                         )
                     }
+                }
+            }
+
+            EditorTool.WALL_EXTEND -> {
+                val snapped = PlanGeometry.snapToRoomCornerOrGrid(
+                    worldPoint = worldPoint,
+                    rooms = state.rooms,
+                    unit = state.unitSystem,
+                    snapEnabled = state.snapToGrid
+                )
+                extendStartWorld = snapped
+                _uiState.update {
+                    it.copy(
+                        draftExtendLine = WallExtension(
+                            id = "draft_ext",
+                            isHorizontal = true,
+                            coordMeters = snapped.y,
+                            startMeters = snapped.x,
+                            endMeters = snapped.x
+                        )
+                    )
                 }
             }
 
@@ -925,6 +1078,36 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
+            EditorTool.WALL_EXTEND -> {
+                val start = extendStartWorld ?: return
+                val snapped = PlanGeometry.snapToRoomCornerOrGrid(
+                    worldPoint = currentWorldPoint,
+                    rooms = state.rooms,
+                    unit = state.unitSystem,
+                    snapEnabled = state.snapToGrid
+                )
+                val dx = abs(snapped.x - start.x)
+                val dy = abs(snapped.y - start.y)
+                val preview = if (dx >= dy) {
+                    WallExtension(
+                        id = "draft_ext",
+                        isHorizontal = true,
+                        coordMeters = start.y,
+                        startMeters = min(start.x, snapped.x),
+                        endMeters = max(start.x, snapped.x)
+                    )
+                } else {
+                    WallExtension(
+                        id = "draft_ext",
+                        isHorizontal = false,
+                        coordMeters = start.x,
+                        startMeters = min(start.y, snapped.y),
+                        endMeters = max(start.y, snapped.y)
+                    )
+                }
+                _uiState.update { it.copy(draftExtendLine = preview) }
+            }
+
             EditorTool.DRAW_ROOM -> {
                 val start = drawStartWorld ?: return
                 val endX = DimensionFormatter.snapValue(currentWorldPoint.x, state.unitSystem, state.snapToGrid)
@@ -1028,6 +1211,26 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 wallDragSegment = null
             }
 
+            EditorTool.WALL_EXTEND -> {
+                val draft = state.draftExtendLine
+                if (draft != null && draft.lengthMeters >= 0.25f) {
+                    pushUndoSnapshot(currentSnapshot())
+                    val added = draft.copy(id = "we_${UUID.randomUUID().toString().take(8)}")
+                    val lenLabel = DimensionFormatter.formatLengthCompact(added.lengthMeters, state.unitSystem)
+                    _uiState.update {
+                        it.copy(
+                            extendedWalls = it.extendedWalls + added,
+                            draftExtendLine = null,
+                            extendWallTarget = null,
+                            statusBanner = "Extended wall ($lenLabel)"
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(draftExtendLine = null) }
+                }
+                extendStartWorld = null
+            }
+
             EditorTool.DRAW_ROOM -> {
                 val draft = state.draftRoom
                 if (draft != null && draft.width >= 0.75f && draft.height >= 0.75f) {
@@ -1095,6 +1298,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         drawStartWorld = null
         measureStartWorld = null
         wallDragSegment = null
+        extendStartWorld = null
     }
 
     fun isDraggingCanvasItem(): Boolean {
@@ -1105,6 +1309,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             EditorTool.SELECT -> dragSnapshotBefore != null
             EditorTool.PLACE_DOOR -> dragSnapshotBefore != null || state.draftOpeningPreview != null
             EditorTool.WALL_REMOVE -> wallDragSegment != null
+            EditorTool.WALL_EXTEND -> extendStartWorld != null
             EditorTool.PLACE_WINDOW -> false
         }
     }
@@ -1384,11 +1589,15 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snap.openings,
                 dimensions = snap.dimensions,
                 removedWalls = snap.removedWalls,
+                extendedWalls = snap.extendedWalls,
                 facingDirection = snap.facingDirection,
                 vastuEnabled = snap.vastuEnabled,
                 selectedWallTarget = null,
+                extendWallTarget = null,
+                draftExtendLine = null,
                 isDoorPanelOpen = false,
                 isWallRemovePanelOpen = false,
+                isWallExtendPanelOpen = false,
                 selection = Selection.None,
                 panOffset = Offset.Zero,
                 zoom = 0.85f,
@@ -1419,11 +1628,15 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 openings = snap.openings,
                 dimensions = snap.dimensions,
                 removedWalls = snap.removedWalls,
+                extendedWalls = snap.extendedWalls,
                 facingDirection = snap.facingDirection,
                 vastuEnabled = snap.vastuEnabled,
                 selectedWallTarget = null,
+                extendWallTarget = null,
+                draftExtendLine = null,
                 isDoorPanelOpen = false,
                 isWallRemovePanelOpen = false,
+                isWallExtendPanelOpen = false,
                 selection = Selection.None,
                 statusBanner = "Opened \"${snap.planName}\""
             )

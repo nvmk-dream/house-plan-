@@ -247,4 +247,53 @@ class PlanGeometryTest {
         assertEquals(true, snap.rooms.any { it.name == "Utilities" })
         assertEquals(2, snap.rooms.count { it.name == "Attached Bath" })
     }
+
+    @Test
+    fun wallExtend_rendersInBoundsAndSupportsSelectionAndCutting() {
+        val ext = com.example.model.WallExtension(
+            id = "we_test",
+            isHorizontal = true,
+            coordMeters = 0f,
+            startMeters = 5.0f,
+            endMeters = 8.0f
+        )
+        val rendered = PlanGeometry.computeRenderedWallSegments(
+            rooms = listOf(livingRoom),
+            removedWalls = emptyList(),
+            extendedWalls = listOf(ext)
+        )
+        assertEquals(true, rendered.any { it.roomId == "we_test" && it.lengthMeters == 3.0f })
+
+        val bounds = PlanGeometry.computePlanBounds(
+            rooms = listOf(livingRoom),
+            dimensions = emptyList(),
+            landSize = null,
+            extendedWalls = listOf(ext)
+        )
+        assertEquals(8.0f, bounds.maxX, 0.01f)
+
+        val selectable = PlanGeometry.computeSelectableWallSegments(
+            rooms = listOf(livingRoom),
+            removedWalls = emptyList(),
+            extendedWalls = listOf(ext)
+        )
+        val hit = PlanGeometry.findNearestSelectableWallSegment(
+            worldPoint = Offset(6.5f, 0.1f),
+            rooms = listOf(livingRoom),
+            removedWalls = emptyList(),
+            extendedWalls = listOf(ext)
+        )
+        assertNotNull(hit)
+        assertEquals(true, selectable.any { it.roomId == "we_test" })
+
+        val cut = com.example.model.WallCut("wc_ext", isHorizontal = true, coordMeters = 0f, startMeters = 6.0f, endMeters = 8.0f)
+        val afterCut = PlanGeometry.computeRenderedWallSegments(
+            rooms = listOf(livingRoom),
+            removedWalls = listOf(cut),
+            extendedWalls = listOf(ext)
+        )
+        val keptExt = afterCut.first { it.roomId == "we_test" }
+        assertEquals(5.0f, keptExt.startMeters, 0.01f)
+        assertEquals(6.0f, keptExt.endMeters, 0.01f)
+    }
 }

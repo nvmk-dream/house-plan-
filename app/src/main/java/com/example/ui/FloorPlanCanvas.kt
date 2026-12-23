@@ -195,7 +195,8 @@ fun FloorPlanCanvas(
                                     s.activeTool == EditorTool.MEASURE ||
                                     s.activeTool == EditorTool.SELECT ||
                                     s.activeTool == EditorTool.PLACE_DOOR ||
-                                    s.activeTool == EditorTool.WALL_REMOVE
+                                    s.activeTool == EditorTool.WALL_REMOVE ||
+                                    s.activeTool == EditorTool.WALL_EXTEND
                                 ) {
                                     latestOnDragStart(toWorld(startScreen, s), hitRadiusMeters)
                                     startedItemDrag = latestIsDraggingItem()
@@ -355,8 +356,8 @@ fun FloorPlanCanvas(
                 )
             }
 
-            // Draw remaining wall segments cleanly (respecting removedWalls)
-            val wallSegments = PlanGeometry.computeRenderedWallSegments(uiState.rooms, uiState.removedWalls)
+            // Draw remaining wall segments cleanly (respecting removedWalls + extendedWalls)
+            val wallSegments = PlanGeometry.computeRenderedWallSegments(uiState.rooms, uiState.removedWalls, uiState.extendedWalls)
             wallSegments.forEach { seg ->
                 val isRoomSel = seg.roomId == selectedRoomId
                 val p1 = if (seg.isHorizontal) {
@@ -438,6 +439,97 @@ fun FloorPlanCanvas(
                     monoTypeface = monoTypeface,
                     densityScale = density.density
                 )
+            }
+
+            // 2.6 Highlighted Wall & Live Extension Preview for Wall Extend Tool
+            uiState.extendWallTarget?.let { target ->
+                val baseP1 = if (target.isHorizontal) {
+                    worldToScreen(target.wallStartMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.wallStartMeters)
+                }
+                val baseP2 = if (target.isHorizontal) {
+                    worldToScreen(target.wallEndMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.wallEndMeters)
+                }
+                val extendColor = if (isBlueprint) Color(0xFF34D399) else Color(0xFF059669)
+                drawLine(
+                    color = accentColor.copy(alpha = 0.65f),
+                    start = baseP1,
+                    end = baseP2,
+                    strokeWidth = wallStrokePx * 1.5f,
+                    cap = StrokeCap.Round
+                )
+
+                val extP1 = if (target.isHorizontal) {
+                    worldToScreen(target.previewStartMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.previewStartMeters)
+                }
+                val extP2 = if (target.isHorizontal) {
+                    worldToScreen(target.previewEndMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.previewEndMeters)
+                }
+                drawLine(
+                    color = extendColor.copy(alpha = 0.28f),
+                    start = extP1,
+                    end = extP2,
+                    strokeWidth = wallStrokePx * 3.0f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = extendColor,
+                    start = extP1,
+                    end = extP2,
+                    strokeWidth = wallStrokePx * 1.35f,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                )
+                val tipPoint = if (target.extendFromEnd) extP2 else extP1
+                drawCircle(color = Color.White, radius = 6.5f * density.density, center = tipPoint)
+                drawCircle(color = extendColor, radius = 4.5f * density.density, center = tipPoint)
+
+                val mid = Offset((extP1.x + extP2.x) / 2f, (extP1.y + extP2.y) / 2f)
+                val badgeOffset = if (target.isHorizontal) Offset(0f, -18f * density.density) else Offset(0f, 0f)
+                drawFloatingBadge(
+                    center = mid + badgeOffset,
+                    text = "+ ${DimensionFormatter.formatLength(target.extensionMeters, uiState.unitSystem)}",
+                    bgColor = extendColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
+                )
+            }
+
+            uiState.draftExtendLine?.let { draft ->
+                if (draft.lengthMeters > 0.05f) {
+                    val p1 = if (draft.isHorizontal) {
+                        worldToScreen(draft.startMeters, draft.coordMeters)
+                    } else {
+                        worldToScreen(draft.coordMeters, draft.startMeters)
+                    }
+                    val p2 = if (draft.isHorizontal) {
+                        worldToScreen(draft.endMeters, draft.coordMeters)
+                    } else {
+                        worldToScreen(draft.coordMeters, draft.endMeters)
+                    }
+                    val extendColor = if (isBlueprint) Color(0xFF34D399) else Color(0xFF059669)
+                    drawLine(
+                        color = extendColor,
+                        start = p1,
+                        end = p2,
+                        strokeWidth = wallStrokePx * 1.35f,
+                        cap = StrokeCap.Round
+                    )
+                    drawFloatingBadge(
+                        center = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f - 18f * density.density),
+                        text = "+ ${DimensionFormatter.formatLength(draft.lengthMeters, uiState.unitSystem)}",
+                        bgColor = extendColor,
+                        monoTypeface = monoTypeface,
+                        densityScale = density.density
+                    )
+                }
             }
 
             // 3. Doors & Windows snapped onto Room Walls

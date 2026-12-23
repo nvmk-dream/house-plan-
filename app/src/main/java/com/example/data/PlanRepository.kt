@@ -9,6 +9,7 @@ import com.example.model.OpeningKind
 import com.example.model.PlanSnapshot
 import com.example.model.RoomItem
 import com.example.model.RoomType
+import com.example.model.WallExtension
 import com.example.model.WallSide
 import org.json.JSONArray
 import org.json.JSONObject
@@ -184,6 +185,20 @@ class PlanRepository(context: Context) {
         }
         root.put("removedWalls", cutsArr)
 
+        val extArr = JSONArray()
+        snapshot.extendedWalls.forEach { ext ->
+            extArr.put(
+                JSONObject().apply {
+                    put("id", ext.id)
+                    put("isHorizontal", ext.isHorizontal)
+                    put("coordMeters", ext.coordMeters.toDouble())
+                    put("startMeters", ext.startMeters.toDouble())
+                    put("endMeters", ext.endMeters.toDouble())
+                }
+            )
+        }
+        root.put("extendedWalls", extArr)
+
         return root.toString(2)
     }
 
@@ -270,6 +285,21 @@ class PlanRepository(context: Context) {
             )
         }
 
+        val extendedWalls = mutableListOf<WallExtension>()
+        val extArr = root.optJSONArray("extendedWalls") ?: JSONArray()
+        for (i in 0 until extArr.length()) {
+            val obj = extArr.getJSONObject(i)
+            extendedWalls.add(
+                WallExtension(
+                    id = obj.getString("id"),
+                    isHorizontal = obj.optBoolean("isHorizontal", true),
+                    coordMeters = obj.optDouble("coordMeters", 0.0).toFloat(),
+                    startMeters = obj.optDouble("startMeters", 0.0).toFloat(),
+                    endMeters = obj.optDouble("endMeters", 0.0).toFloat()
+                )
+            )
+        }
+
         val facingDirection = runCatching {
             FacingDirection.valueOf(root.optString("facingDirection", FacingDirection.EAST.name))
         }.getOrDefault(FacingDirection.EAST)
@@ -282,6 +312,7 @@ class PlanRepository(context: Context) {
             openings = openings,
             dimensions = dimensions,
             removedWalls = removedWalls,
+            extendedWalls = extendedWalls,
             facingDirection = facingDirection,
             vastuEnabled = vastuEnabled
         )

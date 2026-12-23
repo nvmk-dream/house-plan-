@@ -16,6 +16,7 @@ enum class EditorTool {
     PLACE_DOOR,
     PLACE_WINDOW,
     WALL_REMOVE,
+    WALL_EXTEND,
     MEASURE
 }
 
@@ -198,6 +199,31 @@ data class SelectedWallTarget(
     val cutLengthMeters: Float get() = (cutEndMeters - cutStartMeters).coerceAtLeast(0f)
 }
 
+data class WallExtension(
+    val id: String,
+    val isHorizontal: Boolean,
+    val coordMeters: Float,
+    val startMeters: Float,
+    val endMeters: Float
+) {
+    val lengthMeters: Float get() = kotlin.math.abs(endMeters - startMeters)
+}
+
+data class ExtendWallTarget(
+    val isHorizontal: Boolean,
+    val coordMeters: Float,
+    val wallStartMeters: Float,
+    val wallEndMeters: Float,
+    val extendFromEnd: Boolean = true,
+    val extensionMeters: Float = 1.2192f // 4 ft default
+) {
+    val wallLengthMeters: Float get() = (wallEndMeters - wallStartMeters).coerceAtLeast(0f)
+    val previewStartMeters: Float
+        get() = if (extendFromEnd) wallEndMeters else wallStartMeters - extensionMeters
+    val previewEndMeters: Float
+        get() = if (extendFromEnd) wallEndMeters + extensionMeters else wallStartMeters
+}
+
 data class PlanSnapshot(
     val planName: String,
     val landSize: LandSize,
@@ -205,6 +231,7 @@ data class PlanSnapshot(
     val openings: List<OpeningItem>,
     val dimensions: List<DimensionLine>,
     val removedWalls: List<WallCut> = emptyList(),
+    val extendedWalls: List<WallExtension> = emptyList(),
     val facingDirection: FacingDirection = FacingDirection.EAST,
     val vastuEnabled: Boolean = true
 )

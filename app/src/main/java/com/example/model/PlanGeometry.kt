@@ -158,9 +158,10 @@ object PlanGeometry {
     fun computePlanBounds(
         rooms: List<RoomItem>,
         dimensions: List<DimensionLine>,
-        landSize: LandSize? = null
+        landSize: LandSize? = null,
+        extendedWalls: List<WallExtension> = emptyList()
     ): PlanBounds {
-        if (rooms.isEmpty() && dimensions.isEmpty() && (landSize == null || !landSize.showBoundary)) {
+        if (rooms.isEmpty() && dimensions.isEmpty() && extendedWalls.isEmpty() && (landSize == null || !landSize.showBoundary)) {
             return PlanBounds(-2f, -2f, 10f, 8f)
         }
         var minX = Float.MAX_VALUE
@@ -184,6 +185,21 @@ object PlanGeometry {
             minY = min(minY, min(it.startY, it.endY))
             maxX = max(maxX, max(it.startX, it.endX))
             maxY = max(maxY, max(it.startY, it.endY))
+        }
+        extendedWalls.forEach { ext ->
+            val s = min(ext.startMeters, ext.endMeters)
+            val e = max(ext.startMeters, ext.endMeters)
+            if (ext.isHorizontal) {
+                minX = min(minX, s)
+                maxX = max(maxX, e)
+                minY = min(minY, ext.coordMeters)
+                maxY = max(maxY, ext.coordMeters)
+            } else {
+                minX = min(minX, ext.coordMeters)
+                maxX = max(maxX, ext.coordMeters)
+                minY = min(minY, s)
+                maxY = max(maxY, e)
+            }
         }
         return PlanBounds(minX, minY, maxX, maxY)
     }
@@ -268,10 +284,32 @@ object PlanGeometry {
 
     fun computeRenderedWallSegments(
         rooms: List<RoomItem>,
-        removedWalls: List<WallCut>
+        removedWalls: List<WallCut>,
+        extendedWalls: List<WallExtension> = emptyList()
     ): List<WallSegment> {
         val result = mutableListOf<WallSegment>()
         val coordEps = 0.08f
+
+        fun appendWithCuts(wall: WallSegment) {
+            val matchingCuts = removedWalls.filter { cut ->
+                cut.isHorizontal == wall.isHorizontal &&
+                    abs(cut.coordMeters - wall.coordMeters) <= coordEps
+            }
+            if (matchingCuts.isEmpty()) {
+                result.add(wall)
+            } else {
+                val remaining = subtractIntervals(
+                    start = wall.startMeters,
+                    end = wall.endMeters,
+                    cuts = matchingCuts.map { it.startMeters to it.endMeters }
+                )
+                remaining.forEach { (s, e) ->
+                    if (e - s >= 0.04f) {
+                        result.add(wall.copy(startMeters = s, endMeters = e))
+                    }
+                }
+            }
+        }
 
         for (room in rooms) {
             val rawWalls = listOf(
@@ -280,25 +318,22 @@ object PlanGeometry {
                 WallSegment(room.id, false, room.x, room.y, room.bottom),
                 WallSegment(room.id, false, room.right, room.y, room.bottom)
             )
-            for (wall in rawWalls) {
-                val matchingCuts = removedWalls.filter { cut ->
-                    cut.isHorizontal == wall.isHorizontal &&
-                        abs(cut.coordMeters - wall.coordMeters) <= coordEps
-                }
-                if (matchingCuts.isEmpty()) {
-                    result.add(wall)
-                } else {
-                    val remaining = subtractIntervals(
-                        start = wall.startMeters,
-                        end = wall.endMeters,
-                        cuts = matchingCuts.map { it.startMeters to it.endMeters }
+            rawWalls.forEach { appendWithCuts(it) }
+        }
+
+        for (ext in extendedWalls) {
+            val s = min(ext.startMeters, ext.endMeters)
+            val e = max(ext.startMeters, ext.endMeters)
+            if (e - s >= 0.04f) {
+                appendWithCuts(
+                    WallSegment(
+                        roomId = ext.id,
+                        isHorizontal = ext.isHorizontal,
+                        coordMeters = ext.coordMeters,
+                        startMeters = s,
+                        endMeters = e
                     )
-                    remaining.forEach { (s, e) ->
-                        if (e - s >= 0.04f) {
-                            result.add(wall.copy(startMeters = s, endMeters = e))
-                        }
-                    }
-                }
+                )
             }
         }
         return result
@@ -306,9 +341,10 @@ object PlanGeometry {
 
     fun computeSelectableWallSegments(
         rooms: List<RoomItem>,
-        removedWalls: List<WallCut>
+        removedWalls: List<WallCut>,
+        extendedWalls: List<WallExtension> = emptyList()
     ): List<WallSegment> {
-        val rendered = computeRenderedWallSegments(rooms, removedWalls)
+        val rendered = computeRenderedWallSegments(rooms, removedWalls, extendedWalls)
         if (rendered.isEmpty()) return emptyList()
 
         val horizontals = rendered.filter { it.isHorizontal }
@@ -362,9 +398,10 @@ object PlanGeometry {
         worldPoint: Offset,
         rooms: List<RoomItem>,
         removedWalls: List<WallCut>,
-        maxDistanceMeters: Float = 0.75f
+        maxDistanceMeters: Float = 0.75f,
+        extendedWalls: List<WallExtension> = emptyList()
     ): WallSegment? {
-        val candidates = computeSelectableWallSegments(rooms, removedWalls)
+        val candidates = computeSelectableWallSegments(rooms, removedWalls, extendedWalls)
         var best: WallSegment? = null
         var bestDist = maxDistanceMeters
         for (seg in candidates) {

@@ -89,7 +89,7 @@ object PlanExporter {
         for (gx in 0..width step 40) canvas.drawLine(gx.toFloat(), 0f, gx.toFloat(), height.toFloat(), gridPaint)
         for (gy in 0..height step 40) canvas.drawLine(0f, gy.toFloat(), width.toFloat(), gy.toFloat(), gridPaint)
 
-        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize)
+        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize, state.extendedWalls)
         val pad = 160f
         val scale = min((width - pad * 2f) / bounds.width, (height - pad * 2f - 90f) / bounds.height)
             .coerceIn(30f, 180f)
@@ -146,7 +146,7 @@ object PlanExporter {
             canvas.drawText("$wStr × $hStr ($areaStr)", cx, cy + 20f, dimTextPaint)
         }
 
-        PlanGeometry.computeRenderedWallSegments(state.rooms, state.removedWalls).forEach { seg ->
+        PlanGeometry.computeRenderedWallSegments(state.rooms, state.removedWalls, state.extendedWalls).forEach { seg ->
             val x1 = originX + (if (seg.isHorizontal) seg.startMeters else seg.coordMeters) * scale
             val y1 = originY + (if (seg.isHorizontal) seg.coordMeters else seg.startMeters) * scale
             val x2 = originX + (if (seg.isHorizontal) seg.endMeters else seg.coordMeters) * scale
