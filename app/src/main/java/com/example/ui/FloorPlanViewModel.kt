@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
+import com.example.data.PlanGenerator
 import com.example.data.PlanRepository
 import com.example.data.PlanTemplate
 import com.example.data.PlanTemplates
@@ -11,6 +12,7 @@ import com.example.model.AttachedBathCorner
 import com.example.model.DimensionFormatter
 import com.example.model.DimensionLine
 import com.example.model.EditorTool
+import com.example.model.HouseRequirements
 import com.example.model.LandSize
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
@@ -45,6 +47,7 @@ data class DraftPreviewMeasure(
 
 data class FloorPlanUiState(
     val planName: String = "2BHK Modern Residence",
+    val requirements: HouseRequirements = HouseRequirements(),
     val landSize: LandSize = LandSize(),
     val rooms: List<RoomItem> = emptyList(),
     val openings: List<OpeningItem> = emptyList(),
@@ -154,6 +157,36 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         val next = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(currentSnapshot())
         applySnapshot(next)
+    }
+
+    fun updateRequirements(transform: (HouseRequirements) -> HouseRequirements) {
+        _uiState.update { it.copy(requirements = transform(it.requirements)) }
+    }
+
+    fun generatePlanFromRequirements() {
+        val state = _uiState.value
+        val generated = PlanGenerator.generateFromRequirements(state.requirements, state.unitSystem)
+        undoStack.clear()
+        redoStack.clear()
+        _uiState.update {
+            it.copy(
+                planName = generated.planName,
+                landSize = generated.landSize,
+                rooms = generated.rooms,
+                openings = generated.openings,
+                dimensions = generated.dimensions,
+                selection = Selection.None,
+                activeTool = EditorTool.SELECT,
+                canUndo = false,
+                canRedo = false,
+                statusBanner = "Generated ${generated.planName}"
+            )
+        }
+    }
+
+    fun toggleFavoriteSavedPlan(meta: SavedPlanMeta) {
+        repository.toggleFavorite(meta.fileName)
+        _uiState.update { it.copy(savedPlans = repository.listSavedPlans()) }
     }
 
     fun updateLandSize(widthMeters: Float, heightMeters: Float, showBoundary: Boolean = true) {
@@ -646,6 +679,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             RoomType.STUDY -> 3.25f to 3.0f
             RoomType.BALCONY -> 4.0f to 1.75f
             RoomType.HALLWAY -> 4.0f to 1.5f
+            RoomType.POOJA -> 1.829f to 1.524f    // 6' x 5'
+            RoomType.PARKING -> 3.048f to 4.877f  // 10' x 16'
+            RoomType.GARDEN -> 4.0f to 2.5f
+            RoomType.STORE -> 2.134f to 2.134f    // 7' x 7'
         }
         addConfiguredRoom(
             type = type,

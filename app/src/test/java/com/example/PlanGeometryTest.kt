@@ -72,4 +72,28 @@ class PlanGeometryTest {
         assertEquals(9.144f, bounds.width, 0.01f)
         assertEquals(12.192f, bounds.height, 0.01f)
     }
+
+    @Test
+    fun planGenerator_generatesRoomsAndAttachedBathFromRequirements() {
+        val req = com.example.model.HouseRequirements(
+            plotWidthText = "30",
+            plotLengthText = "40",
+            bedrooms = 2,
+            bedroomsWithAttachedBath = 1,
+            kitchens = 1,
+            bathrooms = 1,
+            halls = 1,
+            poojaRooms = 1,
+            carParking = true
+        )
+        val snapshot = com.example.data.PlanGenerator.generateFromRequirements(req, UnitSystem.FEET)
+        assertEquals(9.144f, snapshot.landSize.widthMeters, 0.05f)
+        assertEquals(12.192f, snapshot.landSize.heightMeters, 0.05f)
+        assertEquals(2, snapshot.rooms.count { it.type == RoomType.BEDROOM })
+        assertEquals(2, snapshot.rooms.count { it.type == RoomType.BATHROOM }) // 1 attached + 1 common
+        assertEquals(1, snapshot.rooms.count { it.type == RoomType.HALL })
+        assertEquals(1, snapshot.rooms.count { it.type == RoomType.KITCHEN })
+        assertEquals(1, snapshot.rooms.count { it.type == RoomType.POOJA })
+        assertEquals(1, snapshot.rooms.count { it.type == RoomType.PARKING })
+    }
 }

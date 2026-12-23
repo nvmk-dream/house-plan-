@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -96,10 +97,15 @@ private val EditorTools = listOf(
 @Composable
 fun FloorPlanEditorScreen(
     viewModel: FloorPlanViewModel,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    if (onNavigateBack != null) {
+        androidx.activity.compose.BackHandler(onBack = onNavigateBack)
+    }
 
     var showRoomEditSheet by remember { mutableStateOf(false) }
     var showLandSheet by remember { mutableStateOf(false) }
@@ -194,6 +200,7 @@ fun FloorPlanEditorScreen(
                     ) {
                         TopDraftingBar(
                             uiState = uiState,
+                            onNavigateBack = onNavigateBack,
                             onUndo = viewModel::undo,
                             onRedo = viewModel::redo,
                             onToggleUnit = viewModel::toggleUnitSystem,
@@ -382,6 +389,7 @@ fun FloorPlanEditorScreen(
 @Composable
 private fun TopDraftingBar(
     uiState: FloorPlanUiState,
+    onNavigateBack: (() -> Unit)?,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onToggleUnit: () -> Unit,
@@ -398,9 +406,20 @@ private fun TopDraftingBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = if (onNavigateBack != null) 4.dp else 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onNavigateBack != null) {
+                IconButton(
+                    onClick = onNavigateBack,
+                    modifier = Modifier.testTag("editor_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Home"
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = uiState.planName,

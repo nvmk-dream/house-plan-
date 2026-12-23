@@ -98,6 +98,30 @@ enum class RoomType(
         Color(0xFFF3F4F6),
         Color(0xFF1E293B),
         Color(0xFF64748B)
+    ),
+    POOJA(
+        "Pooja Room",
+        Color(0xFFFFF7E6),
+        Color(0xFF3E2E12),
+        Color(0xFFB45309)
+    ),
+    PARKING(
+        "Car Parking",
+        Color(0xFFEAECEF),
+        Color(0xFF1E242D),
+        Color(0xFF475569)
+    ),
+    GARDEN(
+        "Garden",
+        Color(0xFFDCFCE7),
+        Color(0xFF133320),
+        Color(0xFF16A34A)
+    ),
+    STORE(
+        "Store Room",
+        Color(0xFFF1ECE7),
+        Color(0xFF2B241E),
+        Color(0xFF78716C)
     )
 }
 

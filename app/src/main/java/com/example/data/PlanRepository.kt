@@ -20,7 +20,8 @@ data class SavedPlanMeta(
     val fileName: String,
     val planName: String,
     val roomCount: Int,
-    val updatedAtLabel: String
+    val updatedAtLabel: String,
+    val isFavorite: Boolean = false
 )
 
 class PlanRepository(context: Context) {
@@ -34,19 +35,22 @@ class PlanRepository(context: Context) {
             ?.sortedByDescending { it.lastModified() }
             ?.mapNotNull { file ->
                 runCatching {
-                    val snapshot = fromJson(file.readText())
+                    val raw = file.readText()
+                    val obj = JSONObject(raw)
+                    val snapshot = fromJson(raw)
                     SavedPlanMeta(
                         fileName = file.name,
                         planName = snapshot.planName,
                         roomCount = snapshot.rooms.size,
-                        updatedAtLabel = formatter.format(Date(file.lastModified()))
+                        updatedAtLabel = formatter.format(Date(file.lastModified())),
+                        isFavorite = obj.optBoolean("isFavorite", false)
                     )
                 }.getOrNull()
             }
             ?: emptyList()
     }
 
-    fun savePlan(snapshot: PlanSnapshot): SavedPlanMeta {
+    fun savePlan(snapshot: PlanSnapshot, isFavorite: Boolean = false): SavedPlanMeta {
         val sanitized = snapshot.planName
             .lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9]+"), "_")
@@ -54,14 +58,34 @@ class PlanRepository(context: Context) {
             .ifBlank { "floor_plan" }
         val fileName = "${sanitized}.json"
         val file = File(plansDir, fileName)
-        file.writeText(toJson(snapshot))
+        val keepFavorite = if (file.exists()) {
+            runCatching { JSONObject(file.readText()).optBoolean("isFavorite", isFavorite) }
+                .getOrDefault(isFavorite)
+        } else {
+            isFavorite
+        }
+        val jsonObj = JSONObject(toJson(snapshot)).apply {
+            put("isFavorite", keepFavorite)
+        }
+        file.writeText(jsonObj.toString(2))
         val formatter = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
         return SavedPlanMeta(
             fileName = fileName,
             planName = snapshot.planName,
             roomCount = snapshot.rooms.size,
-            updatedAtLabel = formatter.format(Date(file.lastModified()))
+            updatedAtLabel = formatter.format(Date(file.lastModified())),
+            isFavorite = keepFavorite
         )
+    }
+
+    fun toggleFavorite(fileName: String) {
+        val file = File(plansDir, fileName)
+        if (!file.exists()) return
+        runCatching {
+            val obj = JSONObject(file.readText())
+            obj.put("isFavorite", !obj.optBoolean("isFavorite", false))
+            file.writeText(obj.toString(2))
+        }
     }
 
     fun loadPlan(fileName: String): PlanSnapshot? {
