@@ -536,12 +536,15 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             startMeters = extStart,
             endMeters = extEnd
         )
+        val cleanedCuts = PlanGeometry.subtractExtensionFromCuts(state.removedWalls, newExt)
         val extLenLabel = DimensionFormatter.formatLengthCompact(newExt.lengthMeters, state.unitSystem)
         _uiState.update {
             it.copy(
+                removedWalls = cleanedCuts,
                 extendedWalls = it.extendedWalls + newExt,
                 extendWallTarget = null,
-                statusBanner = "Extended wall by $extLenLabel"
+                isWallExtendPanelOpen = false,
+                statusBanner = "Extended wall by $extLenLabel • Tap another wall or Done"
             )
         }
     }
@@ -720,6 +723,19 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 if (wallSeg != null) {
                     val ratio = PlanGeometry.projectPointAlongWallSegment(worldPoint, wallSeg)
+                    val endBlocked = PlanGeometry.hasWallContinuationAt(
+                        wallSeg.isHorizontal, wallSeg.coordMeters, wallSeg.endMeters, true,
+                        state.rooms, state.removedWalls, state.extendedWalls
+                    )
+                    val startBlocked = PlanGeometry.hasWallContinuationAt(
+                        wallSeg.isHorizontal, wallSeg.coordMeters, wallSeg.startMeters, false,
+                        state.rooms, state.removedWalls, state.extendedWalls
+                    )
+                    val smartEnd = when {
+                        endBlocked && !startBlocked -> false
+                        startBlocked && !endBlocked -> true
+                        else -> ratio >= 0.5f
+                    }
                     val defaultExt = if (state.unitSystem == UnitSystem.FEET) 1.2192f else 1.0f
                     _uiState.update {
                         it.copy(
@@ -728,7 +744,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                                 coordMeters = wallSeg.coordMeters,
                                 wallStartMeters = wallSeg.startMeters,
                                 wallEndMeters = wallSeg.endMeters,
-                                extendFromEnd = ratio >= 0.5f,
+                                extendFromEnd = smartEnd,
                                 extensionMeters = defaultExt
                             ),
                             isWallExtendPanelOpen = true,
@@ -1216,13 +1232,16 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 if (draft != null && draft.lengthMeters >= 0.25f) {
                     pushUndoSnapshot(currentSnapshot())
                     val added = draft.copy(id = "we_${UUID.randomUUID().toString().take(8)}")
+                    val cleanedCuts = PlanGeometry.subtractExtensionFromCuts(state.removedWalls, added)
                     val lenLabel = DimensionFormatter.formatLengthCompact(added.lengthMeters, state.unitSystem)
                     _uiState.update {
                         it.copy(
+                            removedWalls = cleanedCuts,
                             extendedWalls = it.extendedWalls + added,
                             draftExtendLine = null,
                             extendWallTarget = null,
-                            statusBanner = "Extended wall ($lenLabel)"
+                            isWallExtendPanelOpen = false,
+                            statusBanner = "Extended wall ($lenLabel) • Tap another wall or Done"
                         )
                     }
                 } else {

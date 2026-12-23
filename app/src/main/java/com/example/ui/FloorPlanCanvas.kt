@@ -358,8 +358,10 @@ fun FloorPlanCanvas(
 
             // Draw remaining wall segments cleanly (respecting removedWalls + extendedWalls)
             val wallSegments = PlanGeometry.computeRenderedWallSegments(uiState.rooms, uiState.removedWalls, uiState.extendedWalls)
+            val extendWallColor = if (isBlueprint) Color(0xFF34D399) else Color(0xFF059669)
             wallSegments.forEach { seg ->
                 val isRoomSel = seg.roomId == selectedRoomId
+                val isExtendedWall = seg.roomId.startsWith("we_")
                 val p1 = if (seg.isHorizontal) {
                     worldToScreen(seg.startMeters, seg.coordMeters)
                 } else {
@@ -370,13 +372,42 @@ fun FloorPlanCanvas(
                 } else {
                     worldToScreen(seg.coordMeters, seg.endMeters)
                 }
+                val useExtendHighlight = isExtendedWall && uiState.activeTool == EditorTool.WALL_EXTEND
                 drawLine(
-                    color = if (isRoomSel) accentColor else wallColor,
+                    color = when {
+                        isRoomSel -> accentColor
+                        useExtendHighlight -> extendWallColor
+                        else -> wallColor
+                    },
                     start = p1,
                     end = p2,
-                    strokeWidth = if (isRoomSel) wallStrokePx * 1.25f else wallStrokePx,
+                    strokeWidth = when {
+                        isRoomSel -> wallStrokePx * 1.25f
+                        isExtendedWall -> wallStrokePx * 1.15f
+                        else -> wallStrokePx
+                    },
                     cap = StrokeCap.Square
                 )
+                if (isExtendedWall) {
+                    if (useExtendHighlight) {
+                        drawCircle(color = Color.White, radius = 4.5f * density.density, center = p1)
+                        drawCircle(color = extendWallColor, radius = 3.0f * density.density, center = p1)
+                        drawCircle(color = Color.White, radius = 4.5f * density.density, center = p2)
+                        drawCircle(color = extendWallColor, radius = 3.0f * density.density, center = p2)
+                    }
+                    if (uiState.showRoomDimensions && seg.lengthMeters >= 0.25f) {
+                        val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+                        val offset = if (seg.isHorizontal) Offset(0f, -15f * density.density) else Offset(18f * density.density, 0f)
+                        val lenLabel = DimensionFormatter.formatLengthCompact(seg.lengthMeters, uiState.unitSystem)
+                        drawFloatingBadge(
+                            center = mid + offset,
+                            text = if (useExtendHighlight) "+ $lenLabel" else lenLabel,
+                            bgColor = if (useExtendHighlight) extendWallColor else wallColor.copy(alpha = 0.85f),
+                            monoTypeface = monoTypeface,
+                            densityScale = density.density
+                        )
+                    }
+                }
             }
 
             // 2.5 Highlighted Wall Segment for Wall Remove Tool

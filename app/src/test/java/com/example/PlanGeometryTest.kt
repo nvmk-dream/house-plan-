@@ -296,4 +296,24 @@ class PlanGeometryTest {
         assertEquals(5.0f, keptExt.startMeters, 0.01f)
         assertEquals(6.0f, keptExt.endMeters, 0.01f)
     }
+
+    @Test
+    fun wallExtend_clearsPreviousCutsAndDetectsCollinearContinuation() {
+        val cut = com.example.model.WallCut("wc_old", isHorizontal = true, coordMeters = 4f, startMeters = 1f, endMeters = 5f)
+        val ext = com.example.model.WallExtension("we_restore", isHorizontal = true, coordMeters = 4f, startMeters = 2f, endMeters = 4f)
+        val remainingCuts = PlanGeometry.subtractExtensionFromCuts(listOf(cut), ext)
+        assertEquals(2, remainingCuts.size)
+        assertEquals(1f, remainingCuts[0].startMeters, 0.01f)
+        assertEquals(2f, remainingCuts[0].endMeters, 0.01f)
+        assertEquals(4f, remainingCuts[1].startMeters, 0.01f)
+        assertEquals(5f, remainingCuts[1].endMeters, 0.01f)
+
+        val hall = RoomItem("r_hall", "Hall", RoomType.HALL, 0f, 0f, 4f, 4f)
+        val dining = RoomItem("r_din", "Dining", RoomType.DINING, 4f, 0f, 4f, 4f)
+        val rooms = listOf(hall, dining)
+        assertEquals(true, PlanGeometry.hasWallContinuationAt(true, 0f, 4f, checkForward = true, rooms = rooms, removedWalls = emptyList()))
+        assertEquals(false, PlanGeometry.hasWallContinuationAt(true, 0f, 0f, checkForward = false, rooms = rooms, removedWalls = emptyList()))
+        assertEquals(true, PlanGeometry.overlapsExistingWall(true, 0f, 4f, 5f, rooms = rooms, removedWalls = emptyList()))
+        assertEquals(false, PlanGeometry.overlapsExistingWall(true, 0f, -2f, 0f, rooms = rooms, removedWalls = emptyList()))
+    }
 }

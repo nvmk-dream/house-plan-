@@ -436,6 +436,70 @@ object PlanGeometry {
             alongCoord <= cut.endMeters + 0.05f
     }
 
+    fun hasWallContinuationAt(
+        isHorizontal: Boolean,
+        coordMeters: Float,
+        endpointMeters: Float,
+        checkForward: Boolean,
+        rooms: List<RoomItem>,
+        removedWalls: List<WallCut>,
+        extendedWalls: List<WallExtension> = emptyList()
+    ): Boolean {
+        val probe = if (checkForward) endpointMeters + 0.22f else endpointMeters - 0.22f
+        val rendered = computeRenderedWallSegments(rooms, removedWalls, extendedWalls)
+        return rendered.any { seg ->
+            seg.isHorizontal == isHorizontal &&
+                abs(seg.coordMeters - coordMeters) <= 0.08f &&
+                probe >= seg.startMeters + 0.04f &&
+                probe <= seg.endMeters - 0.04f
+        }
+    }
+
+    fun overlapsExistingWall(
+        isHorizontal: Boolean,
+        coordMeters: Float,
+        startMeters: Float,
+        endMeters: Float,
+        rooms: List<RoomItem>,
+        removedWalls: List<WallCut>,
+        extendedWalls: List<WallExtension> = emptyList()
+    ): Boolean {
+        val s = min(startMeters, endMeters)
+        val e = max(startMeters, endMeters)
+        if (e - s < 0.05f) return false
+        val rendered = computeRenderedWallSegments(rooms, removedWalls, extendedWalls)
+        return rendered.any { seg ->
+            seg.isHorizontal == isHorizontal &&
+                abs(seg.coordMeters - coordMeters) <= 0.08f &&
+                min(e, seg.endMeters) - max(s, seg.startMeters) >= 0.12f
+        }
+    }
+
+    fun subtractExtensionFromCuts(cuts: List<WallCut>, ext: WallExtension): List<WallCut> {
+        val s = min(ext.startMeters, ext.endMeters)
+        val e = max(ext.startMeters, ext.endMeters)
+        val result = mutableListOf<WallCut>()
+        for (cut in cuts) {
+            if (cut.isHorizontal != ext.isHorizontal || abs(cut.coordMeters - ext.coordMeters) > 0.08f) {
+                result.add(cut)
+                continue
+            }
+            val cs = min(cut.startMeters, cut.endMeters)
+            val ce = max(cut.startMeters, cut.endMeters)
+            if (e <= cs + 0.02f || s >= ce - 0.02f) {
+                result.add(cut)
+            } else {
+                if (s - cs >= 0.05f) {
+                    result.add(cut.copy(id = "${cut.id}_l", startMeters = cs, endMeters = s))
+                }
+                if (ce - e >= 0.05f) {
+                    result.add(cut.copy(id = "${cut.id}_r", startMeters = e, endMeters = ce))
+                }
+            }
+        }
+        return result
+    }
+
     private fun subtractIntervals(
         start: Float,
         end: Float,

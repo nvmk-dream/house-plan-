@@ -757,6 +757,7 @@ fun WallRemovePanel(
 @Composable
 fun WallExtendPanel(
     target: ExtendWallTarget?,
+    overlapsExisting: Boolean,
     unitSystem: UnitSystem,
     onDirectionChange: (extendFromEnd: Boolean) -> Unit,
     onLengthChange: (meters: Float) -> Unit,
@@ -766,7 +767,7 @@ fun WallExtendPanel(
 ) {
     val emerald = Color(0xFF059669)
     val emeraldBg = Color(0xFFD1FAE5)
-    var lengthText by remember(target?.coordMeters, target?.wallStartMeters, unitSystem) {
+    var lengthText by remember(target?.coordMeters, target?.wallStartMeters, target?.wallEndMeters, unitSystem) {
         mutableStateOf(
             DimensionFormatter.formatEditableNumber(
                 target?.extensionMeters ?: if (unitSystem == UnitSystem.FEET) 1.2192f else 1.0f,
@@ -845,8 +846,8 @@ fun WallExtendPanel(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val startLabel = if (target.isHorizontal) "Left End" else "Top End"
-                    val endLabel = if (target.isHorizontal) "Right End" else "Bottom End"
+                    val startLabel = if (target.isHorizontal) "← Left" else "↑ Top"
+                    val endLabel = if (target.isHorizontal) "Right →" else "Bottom ↓"
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (!target.extendFromEnd) emeraldBg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
@@ -881,6 +882,14 @@ fun WallExtendPanel(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
                     }
+                }
+
+                if (overlapsExisting) {
+                    Text(
+                        text = "Overlaps an existing wall on this side — switch side if you want to extend outward.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB45309)
+                    )
                 }
 
                 // Length Presets + Direct Input

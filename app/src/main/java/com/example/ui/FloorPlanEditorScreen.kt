@@ -232,6 +232,7 @@ fun FloorPlanEditorScreen(
                             onSelectRoomType = viewModel::setActiveRoomType,
                             onDropQuickRoom = viewModel::addQuickRoom,
                             onOpenDoorPanel = viewModel::openDoorPanelForCreate,
+                            onFinishWallExtend = viewModel::cancelWallExtend,
                             onDismissHint = viewModel::clearStatusBanner
                         )
                     }
@@ -354,8 +355,19 @@ fun FloorPlanEditorScreen(
                             enter = slideInVertically { it / 2 } + fadeIn(),
                             exit = slideOutVertically { it / 2 } + fadeOut()
                         ) {
+                            val t = uiState.extendWallTarget
+                            val overlaps = t != null && com.example.model.PlanGeometry.overlapsExistingWall(
+                                isHorizontal = t.isHorizontal,
+                                coordMeters = t.coordMeters,
+                                startMeters = t.previewStartMeters,
+                                endMeters = t.previewEndMeters,
+                                rooms = uiState.rooms,
+                                removedWalls = uiState.removedWalls,
+                                extendedWalls = uiState.extendedWalls
+                            )
                             WallExtendPanel(
-                                target = uiState.extendWallTarget,
+                                target = t,
+                                overlapsExisting = overlaps,
                                 unitSystem = uiState.unitSystem,
                                 onDirectionChange = viewModel::setExtendWallDirection,
                                 onLengthChange = viewModel::setExtendWallLength,
@@ -647,6 +659,7 @@ private fun ToolContextStrip(
     onSelectRoomType: (RoomType) -> Unit,
     onDropQuickRoom: (RoomType) -> Unit,
     onOpenDoorPanel: () -> Unit,
+    onFinishWallExtend: () -> Unit,
     onDismissHint: () -> Unit
 ) {
     when (uiState.activeTool) {
@@ -696,13 +709,19 @@ private fun ToolContextStrip(
         }
 
         EditorTool.WALL_REMOVE -> {
-            if (uiState.selectedWallTarget == null) {
+            val banner = uiState.statusBanner
+            if (banner != null) {
+                HintBanner(text = banner, actionLabel = "OK", onAction = onDismissHint)
+            } else if (uiState.selectedWallTarget == null) {
                 HintBanner(text = "Tap or drag along a wall in the plan to select its removal length")
             }
         }
 
         EditorTool.WALL_EXTEND -> {
-            if (uiState.extendWallTarget == null) {
+            val banner = uiState.statusBanner
+            if (banner != null) {
+                HintBanner(text = banner, actionLabel = "Done", onAction = onFinishWallExtend)
+            } else if (uiState.extendWallTarget == null) {
                 HintBanner(text = "Tap a wall end to extend, or drag from a corner to draw a wall extension")
             }
         }
