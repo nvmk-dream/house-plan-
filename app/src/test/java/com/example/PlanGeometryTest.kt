@@ -61,5 +61,15 @@ class PlanGeometryTest {
     fun dimensionFormatter_formatsMetersAndFeet() {
         assertEquals("3.00 m", DimensionFormatter.formatLength(3.0f, UnitSystem.METERS))
         assertEquals("10'", DimensionFormatter.formatLength(3.048f, UnitSystem.FEET))
+        val meters = DimensionFormatter.toMeters(12f, UnitSystem.FEET)
+        assertEquals(12f, DimensionFormatter.fromMeters(meters, UnitSystem.FEET), 0.01f)
+    }
+
+    @Test
+    fun computePlanBounds_includesLandBoundary() {
+        val land = com.example.model.LandSize(widthMeters = 9.144f, heightMeters = 12.192f, showBoundary = true)
+        val bounds = PlanGeometry.computePlanBounds(emptyList(), emptyList(), land)
+        assertEquals(9.144f, bounds.width, 0.01f)
+        assertEquals(12.192f, bounds.height, 0.01f)
     }
 }

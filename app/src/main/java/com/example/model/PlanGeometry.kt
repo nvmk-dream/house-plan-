@@ -155,14 +155,24 @@ object PlanGeometry {
         return hypot(p.x - projX, p.y - projY) to t
     }
 
-    fun computePlanBounds(rooms: List<RoomItem>, dimensions: List<DimensionLine>): PlanBounds {
-        if (rooms.isEmpty() && dimensions.isEmpty()) {
+    fun computePlanBounds(
+        rooms: List<RoomItem>,
+        dimensions: List<DimensionLine>,
+        landSize: LandSize? = null
+    ): PlanBounds {
+        if (rooms.isEmpty() && dimensions.isEmpty() && (landSize == null || !landSize.showBoundary)) {
             return PlanBounds(-2f, -2f, 10f, 8f)
         }
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
+        if (landSize != null && landSize.showBoundary) {
+            minX = min(minX, 0f)
+            minY = min(minY, 0f)
+            maxX = max(maxX, landSize.widthMeters)
+            maxY = max(maxY, landSize.heightMeters)
+        }
         rooms.forEach {
             minX = min(minX, it.x)
             minY = min(minY, it.y)

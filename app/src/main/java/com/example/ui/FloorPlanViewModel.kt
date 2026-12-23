@@ -7,9 +7,11 @@ import com.example.data.PlanRepository
 import com.example.data.PlanTemplate
 import com.example.data.PlanTemplates
 import com.example.data.SavedPlanMeta
+import com.example.model.AttachedBathCorner
 import com.example.model.DimensionFormatter
 import com.example.model.DimensionLine
 import com.example.model.EditorTool
+import com.example.model.LandSize
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
 import com.example.model.PlanGeometry
@@ -19,6 +21,7 @@ import com.example.model.RoomItem
 import com.example.model.RoomType
 import com.example.model.Selection
 import com.example.model.UnitSystem
+import com.example.model.WallSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,11 +45,12 @@ data class DraftPreviewMeasure(
 
 data class FloorPlanUiState(
     val planName: String = "2BHK Modern Residence",
+    val landSize: LandSize = LandSize(),
     val rooms: List<RoomItem> = emptyList(),
     val openings: List<OpeningItem> = emptyList(),
     val dimensions: List<DimensionLine> = emptyList(),
     val activeTool: EditorTool = EditorTool.SELECT,
-    val activeRoomType: RoomType = RoomType.BEDROOM,
+    val activeRoomType: RoomType = RoomType.HALL,
     val activeDoorKind: OpeningKind = OpeningKind.DOOR_SINGLE,
     val selection: Selection = Selection.None,
     val unitSystem: UnitSystem = UnitSystem.FEET,
@@ -96,6 +100,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 planName = initial.planName,
+                landSize = initial.landSize,
                 rooms = initial.rooms,
                 openings = initial.openings,
                 dimensions = initial.dimensions,
@@ -108,6 +113,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         val s = _uiState.value
         return PlanSnapshot(
             planName = s.planName,
+            landSize = s.landSize,
             rooms = s.rooms,
             openings = s.openings,
             dimensions = s.dimensions
@@ -116,7 +122,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun pushUndoSnapshot(snapshot: PlanSnapshot) {
         undoStack.addLast(snapshot)
-        if (undoStack.size > 40) undoStack.removeFirst()
+        if (undoStack.size > 50) undoStack.removeFirst()
         redoStack.clear()
         _uiState.update {
             it.copy(canUndo = undoStack.isNotEmpty(), canRedo = false)
@@ -127,6 +133,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 planName = snapshot.planName,
+                landSize = snapshot.landSize,
                 rooms = snapshot.rooms,
                 openings = snapshot.openings,
                 dimensions = snapshot.dimensions,
@@ -147,6 +154,25 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         val next = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(currentSnapshot())
         applySnapshot(next)
+    }
+
+    fun updateLandSize(widthMeters: Float, heightMeters: Float, showBoundary: Boolean = true) {
+        pushUndoSnapshot(currentSnapshot())
+        val updatedLand = LandSize(
+            widthMeters = widthMeters.coerceIn(2.0f, 100.0f),
+            heightMeters = heightMeters.coerceIn(2.0f, 100.0f),
+            showBoundary = showBoundary
+        )
+        _uiState.update {
+            it.copy(
+                landSize = updatedLand,
+                statusBanner = "Land size set to ${
+                    DimensionFormatter.formatLengthCompact(updatedLand.widthMeters, it.unitSystem)
+                } × ${
+                    DimensionFormatter.formatLengthCompact(updatedLand.heightMeters, it.unitSystem)
+                }"
+            )
+        }
     }
 
     fun selectTool(tool: EditorTool) {
@@ -197,7 +223,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateCamera(zoomDelta: Float, panDeltaScreen: Offset) {
         _uiState.update { state ->
-            val newZoom = (state.zoom * zoomDelta).coerceIn(0.35f, 3.2f)
+            val newZoom = (state.zoom * zoomDelta).coerceIn(0.30f, 3.2f)
             state.copy(
                 zoom = newZoom,
                 panOffset = state.panOffset + panDeltaScreen
@@ -206,31 +232,27 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun zoomIn() {
-        _uiState.update { it.copy(zoom = (it.zoom * 1.22f).coerceIn(0.35f, 3.2f)) }
+        _uiState.update { it.copy(zoom = (it.zoom * 1.22f).coerceIn(0.30f, 3.2f)) }
     }
 
     fun zoomOut() {
-        _uiState.update { it.copy(zoom = (it.zoom / 1.22f).coerceIn(0.35f, 3.2f)) }
+        _uiState.update { it.copy(zoom = (it.zoom / 1.22f).coerceIn(0.30f, 3.2f)) }
     }
 
     fun fitToPlan(canvasWidthPx: Float, canvasHeightPx: Float, basePxPerMeter: Float) {
         val state = _uiState.value
-        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions)
-        val availW = (canvasWidthPx * 0.78f).coerceAtLeast(120f)
-        val availH = (canvasHeightPx * 0.66f).coerceAtLeast(120f)
+        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize)
+        val availW = (canvasWidthPx * 0.76f).coerceAtLeast(120f)
+        val availH = (canvasHeightPx * 0.62f).coerceAtLeast(120f)
         val zoomX = availW / (bounds.width * basePxPerMeter)
         val zoomY = availH / (bounds.height * basePxPerMeter)
-        val targetZoom = min(zoomX, zoomY).coerceIn(0.45f, 1.8f)
+        val targetZoom = min(zoomX, zoomY).coerceIn(0.35f, 1.8f)
         val pxPerMeter = basePxPerMeter * targetZoom
         val panX = -bounds.centerX * pxPerMeter
         val panY = -bounds.centerY * pxPerMeter
         _uiState.update {
             it.copy(zoom = targetZoom, panOffset = Offset(panX, panY))
         }
-    }
-
-    fun centerCamera(panOffset: Offset = Offset.Zero, zoom: Float = 0.85f) {
-        _uiState.update { it.copy(panOffset = panOffset, zoom = zoom) }
     }
 
     fun clearSelection() {
@@ -268,12 +290,11 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             EditorTool.DRAW_ROOM -> {
-                // Single tap on canvas selects existing room if tapped, otherwise prompts drag
                 val room = PlanGeometry.hitTestRoom(worldPoint, state.rooms)
                 if (room != null) {
                     _uiState.update { it.copy(selection = Selection.Room(room.id)) }
                 } else {
-                    _uiState.update { it.copy(statusBanner = "Drag on the grid to sketch a room") }
+                    _uiState.update { it.copy(statusBanner = "Drag on the grid to draw a room") }
                 }
             }
 
@@ -615,46 +636,155 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun addQuickRoom(type: RoomType) {
-        val state = _uiState.value
-        pushUndoSnapshot(currentSnapshot())
         val (w, h) = when (type) {
+            RoomType.HALL -> 4.877f to 3.658f     // 16' x 12'
             RoomType.LIVING -> 5.0f to 4.0f
-            RoomType.BEDROOM -> 4.0f to 3.5f
-            RoomType.KITCHEN -> 3.25f to 3.0f
-            RoomType.BATHROOM -> 2.5f to 2.0f
+            RoomType.BEDROOM -> 3.658f to 3.658f  // 12' x 12'
+            RoomType.KITCHEN -> 3.048f to 3.048f  // 10' x 10'
+            RoomType.BATHROOM -> 2.134f to 1.829f // 7' x 6'
             RoomType.DINING -> 3.5f to 3.25f
             RoomType.STUDY -> 3.25f to 3.0f
             RoomType.BALCONY -> 4.0f to 1.75f
             RoomType.HALLWAY -> 4.0f to 1.5f
         }
-        val bounds = PlanGeometry.computePlanBounds(state.rooms, emptyList())
-        val targetX = if (state.rooms.isEmpty()) 0f else DimensionFormatter.snapValue(
-            bounds.maxX + 0.5f,
-            state.unitSystem,
-            state.snapToGrid
-        )
-        val targetY = if (state.rooms.isEmpty()) 0f else DimensionFormatter.snapValue(
-            bounds.minY,
-            state.unitSystem,
-            state.snapToGrid
-        )
-        val count = state.rooms.count { it.type == type } + 1
-        val newRoom = RoomItem(
-            id = "rm_${UUID.randomUUID().toString().take(8)}",
-            name = if (count == 1) type.displayName else "${type.displayName} $count",
+        addConfiguredRoom(
             type = type,
-            x = targetX,
-            y = targetY,
-            width = w,
-            height = h
+            name = "",
+            widthMeters = w,
+            heightMeters = h,
+            attachBathroom = false,
+            bathWidthMeters = 0f,
+            bathHeightMeters = 0f,
+            bathCorner = AttachedBathCorner.BOTTOM_RIGHT
         )
+    }
+
+    fun addConfiguredRoom(
+        type: RoomType,
+        name: String,
+        widthMeters: Float,
+        heightMeters: Float,
+        attachBathroom: Boolean = false,
+        bathWidthMeters: Float = 1.829f,
+        bathHeightMeters: Float = 1.524f,
+        bathCorner: AttachedBathCorner = AttachedBathCorner.BOTTOM_RIGHT
+    ) {
+        val state = _uiState.value
+        pushUndoSnapshot(currentSnapshot())
+
+        val safeW = widthMeters.coerceIn(1.0f, 30.0f)
+        val safeH = heightMeters.coerceIn(1.0f, 30.0f)
+
+        val nextPos = computeNextRoomPosition(state, safeW, safeH)
+        val count = state.rooms.count { it.type == type } + 1
+        val finalName = name.ifBlank {
+            if (count == 1) type.displayName else "${type.displayName} $count"
+        }
+
+        val mainRoom = RoomItem(
+            id = "rm_${UUID.randomUUID().toString().take(8)}",
+            name = finalName,
+            type = type,
+            x = nextPos.x,
+            y = nextPos.y,
+            width = safeW,
+            height = safeH
+        )
+
+        val newRooms = mutableListOf(mainRoom)
+        val newOpenings = mutableListOf<OpeningItem>()
+
+        if (attachBathroom) {
+            val maxBathW = (safeW - 0.6f).coerceAtLeast(1.0f)
+            val maxBathH = (safeH - 0.6f).coerceAtLeast(1.0f)
+            val bw = bathWidthMeters.coerceIn(1.0f, maxBathW)
+            val bh = bathHeightMeters.coerceIn(1.0f, maxBathH)
+
+            val (bx, by, doorWall) = when (bathCorner) {
+                AttachedBathCorner.BOTTOM_RIGHT -> Triple(
+                    mainRoom.right - bw,
+                    mainRoom.bottom - bh,
+                    WallSide.LEFT
+                )
+                AttachedBathCorner.TOP_RIGHT -> Triple(
+                    mainRoom.right - bw,
+                    mainRoom.y,
+                    WallSide.LEFT
+                )
+                AttachedBathCorner.BOTTOM_LEFT -> Triple(
+                    mainRoom.x,
+                    mainRoom.bottom - bh,
+                    WallSide.RIGHT
+                )
+                AttachedBathCorner.TOP_LEFT -> Triple(
+                    mainRoom.x,
+                    mainRoom.y,
+                    WallSide.RIGHT
+                )
+            }
+
+            val bathRoom = RoomItem(
+                id = "rm_${UUID.randomUUID().toString().take(8)}",
+                name = "Attached Bath",
+                type = RoomType.BATHROOM,
+                x = bx,
+                y = by,
+                width = bw,
+                height = bh
+            )
+            val bathDoor = OpeningItem(
+                id = "op_${UUID.randomUUID().toString().take(8)}",
+                roomId = bathRoom.id,
+                wallSide = doorWall,
+                offsetRatio = 0.5f,
+                widthMeters = min(0.76f, (bh - 0.25f).coerceAtLeast(0.55f)),
+                kind = OpeningKind.DOOR_SINGLE,
+                swingInward = true
+            )
+            newRooms.add(bathRoom)
+            newOpenings.add(bathDoor)
+        }
+
         _uiState.update {
             it.copy(
-                rooms = it.rooms + newRoom,
-                selection = Selection.Room(newRoom.id),
-                activeTool = EditorTool.SELECT
+                rooms = it.rooms + newRooms,
+                openings = it.openings + newOpenings,
+                selection = Selection.Room(mainRoom.id),
+                activeTool = EditorTool.SELECT,
+                statusBanner = if (attachBathroom) {
+                    "Added $finalName with Attached Bath"
+                } else {
+                    "Added $finalName"
+                }
             )
         }
+    }
+
+    private fun computeNextRoomPosition(
+        state: FloorPlanUiState,
+        newWidth: Float,
+        newHeight: Float
+    ): Offset {
+        if (state.rooms.isEmpty()) {
+            return Offset(0f, 0f)
+        }
+        val maxExistingRight = state.rooms.maxOf { it.right }
+        val maxExistingBottom = state.rooms.maxOf { it.bottom }
+        val minExistingTop = state.rooms.minOf { it.y }
+
+        // Prefer placing inside Land boundary if room fits cleanly beside existing rooms
+        val landW = state.landSize.widthMeters
+        if (maxExistingRight + newWidth <= landW + 0.5f) {
+            return Offset(
+                DimensionFormatter.snapValue(maxExistingRight, state.unitSystem, state.snapToGrid),
+                DimensionFormatter.snapValue(minExistingTop, state.unitSystem, state.snapToGrid)
+            )
+        }
+        // Otherwise place cleanly in a new row below existing rooms
+        return Offset(
+            0f,
+            DimensionFormatter.snapValue(maxExistingBottom, state.unitSystem, state.snapToGrid)
+        )
     }
 
     fun updateSelectedRoom(name: String, type: RoomType, widthMeters: Float, heightMeters: Float) {
@@ -757,6 +887,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 planName = snap.planName,
+                landSize = snap.landSize,
                 rooms = snap.rooms,
                 openings = snap.openings,
                 dimensions = snap.dimensions,
@@ -785,6 +916,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 planName = snap.planName,
+                landSize = snap.landSize,
                 rooms = snap.rooms,
                 openings = snap.openings,
                 dimensions = snap.dimensions,

@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -33,11 +32,13 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Rectangle
 import androidx.compose.material.icons.rounded.Remove
@@ -101,6 +102,8 @@ fun FloorPlanEditorScreen(
     val context = LocalContext.current
 
     var showRoomEditSheet by remember { mutableStateOf(false) }
+    var showLandSheet by remember { mutableStateOf(false) }
+    var showRoomBuilderSheet by remember { mutableStateOf(false) }
     var showPlansSheet by remember { mutableStateOf(false) }
     var canvasWidthPx by remember { mutableFloatStateOf(1080f) }
     var canvasHeightPx by remember { mutableFloatStateOf(1600f) }
@@ -180,7 +183,7 @@ fun FloorPlanEditorScreen(
                         }
                     )
 
-                    // 2. Top Drafting Header + Sub-toolbar
+                    // 2. Top Drafting Header + Quick Land/Room Action Pills + Tool Context Strip
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -196,6 +199,12 @@ fun FloorPlanEditorScreen(
                             onToggleUnit = viewModel::toggleUnitSystem,
                             onToggleBlueprint = viewModel::toggleBlueprintMode,
                             onOpenPlans = { showPlansSheet = true }
+                        )
+
+                        QuickBuilderStrip(
+                            uiState = uiState,
+                            onOpenLandSheet = { showLandSheet = true },
+                            onOpenRoomBuilder = { showRoomBuilderSheet = true }
                         )
 
                         ToolContextStrip(
@@ -311,6 +320,29 @@ fun FloorPlanEditorScreen(
         }
     }
 
+    if (showLandSheet) {
+        LandSizeBottomSheet(
+            landSize = uiState.landSize,
+            builtAreaSqMeters = uiState.totalAreaSqMeters,
+            unitSystem = uiState.unitSystem,
+            onDismiss = { showLandSheet = false },
+            onApply = { w, l, show ->
+                viewModel.updateLandSize(w, l, show)
+                viewModel.fitToPlan(canvasWidthPx, canvasHeightPx, basePxPerMeter)
+            }
+        )
+    }
+
+    if (showRoomBuilderSheet) {
+        RoomBuilderBottomSheet(
+            unitSystem = uiState.unitSystem,
+            onDismiss = { showRoomBuilderSheet = false },
+            onAddRoom = { type, name, w, l, attachBath, bw, bl, corner ->
+                viewModel.addConfiguredRoom(type, name, w, l, attachBath, bw, bl, corner)
+            }
+        )
+    }
+
     if (showRoomEditSheet) {
         val room = uiState.selectedRoom
         if (room != null) {
@@ -366,7 +398,7 @@ private fun TopDraftingBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -376,9 +408,9 @@ private fun TopDraftingBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val area = DimensionFormatter.formatArea(uiState.totalAreaSqMeters, uiState.unitSystem)
+                val builtArea = DimensionFormatter.formatArea(uiState.totalAreaSqMeters, uiState.unitSystem)
                 Text(
-                    text = "${uiState.rooms.size} rooms • $area",
+                    text = "${uiState.rooms.size} rooms • $builtArea",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -437,6 +469,87 @@ private fun TopDraftingBar(
                 modifier = Modifier.testTag("open_plans_button")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = "Templates and export")
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickBuilderStrip(
+    uiState: FloorPlanUiState,
+    onOpenLandSheet: () -> Unit,
+    onOpenRoomBuilder: () -> Unit
+) {
+    val landW = DimensionFormatter.formatLengthCompact(uiState.landSize.widthMeters, uiState.unitSystem)
+    val landL = DimensionFormatter.formatLengthCompact(uiState.landSize.heightMeters, uiState.unitSystem)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            tonalElevation = 4.dp,
+            shadowElevation = 3.dp,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenLandSheet)
+                .testTag("land_size_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Rounded.CropSquare,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Land: $landW × $landL",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            tonalElevation = 4.dp,
+            shadowElevation = 3.dp,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenRoomBuilder)
+                .testTag("add_room_suite_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Rounded.MeetingRoom,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "+ Room / Bath",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

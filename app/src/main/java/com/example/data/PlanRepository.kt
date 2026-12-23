@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.model.DimensionLine
+import com.example.model.LandSize
 import com.example.model.OpeningItem
 import com.example.model.OpeningKind
 import com.example.model.PlanSnapshot
@@ -76,6 +77,14 @@ class PlanRepository(context: Context) {
     fun toJson(snapshot: PlanSnapshot): String {
         val root = JSONObject()
         root.put("planName", snapshot.planName)
+        root.put(
+            "landSize",
+            JSONObject().apply {
+                put("widthMeters", snapshot.landSize.widthMeters.toDouble())
+                put("heightMeters", snapshot.landSize.heightMeters.toDouble())
+                put("showBoundary", snapshot.landSize.showBoundary)
+            }
+        )
 
         val roomsArr = JSONArray()
         snapshot.rooms.forEach { room ->
@@ -131,12 +140,22 @@ class PlanRepository(context: Context) {
     fun fromJson(raw: String): PlanSnapshot {
         val root = JSONObject(raw)
         val planName = root.optString("planName", "Floor Plan")
+        val landObj = root.optJSONObject("landSize")
+        val landSize = if (landObj != null) {
+            LandSize(
+                widthMeters = landObj.optDouble("widthMeters", 9.144).toFloat(),
+                heightMeters = landObj.optDouble("heightMeters", 12.192).toFloat(),
+                showBoundary = landObj.optBoolean("showBoundary", true)
+            )
+        } else {
+            LandSize()
+        }
 
         val rooms = mutableListOf<RoomItem>()
         val roomsArr = root.optJSONArray("rooms") ?: JSONArray()
         for (i in 0 until roomsArr.length()) {
             val obj = roomsArr.getJSONObject(i)
-            val type = runCatching { RoomType.valueOf(obj.getString("type")) }.getOrDefault(RoomType.LIVING)
+            val type = runCatching { RoomType.valueOf(obj.getString("type")) }.getOrDefault(RoomType.HALL)
             rooms.add(
                 RoomItem(
                     id = obj.getString("id"),
@@ -188,6 +207,7 @@ class PlanRepository(context: Context) {
 
         return PlanSnapshot(
             planName = planName,
+            landSize = landSize,
             rooms = rooms,
             openings = openings,
             dimensions = dimensions

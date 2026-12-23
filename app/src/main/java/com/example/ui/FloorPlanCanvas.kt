@@ -240,6 +240,57 @@ fun FloorPlanCanvas(
                 )
             }
 
+            // 1.5 Land / Plot Boundary
+            if (uiState.landSize.showBoundary) {
+                val landTl = worldToScreen(0f, 0f)
+                val landSizePx = Size(
+                    uiState.landSize.widthMeters * pxPerMeter,
+                    uiState.landSize.heightMeters * pxPerMeter
+                )
+                val plotBorderColor = if (isBlueprint) Color(0xFF38BDF8) else Color(0xFF0F766E)
+                val plotFillColor = if (isBlueprint) {
+                    Color(0xFF10283E).copy(alpha = 0.45f)
+                } else {
+                    Color(0xFFECFDF5).copy(alpha = 0.42f)
+                }
+                drawRect(
+                    color = plotFillColor,
+                    topLeft = landTl,
+                    size = landSizePx
+                )
+                drawRect(
+                    color = plotBorderColor.copy(alpha = 0.85f),
+                    topLeft = landTl,
+                    size = landSizePx,
+                    style = Stroke(
+                        width = 2.4f * density.density,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 10f))
+                    )
+                )
+
+                val offsetPx = 22f * density.density
+                val landWLabel = "Land W: ${DimensionFormatter.formatLengthCompact(uiState.landSize.widthMeters, uiState.unitSystem)}"
+                val landLLabel = "Land L: ${DimensionFormatter.formatLengthCompact(uiState.landSize.heightMeters, uiState.unitSystem)}"
+                drawDimensionCallout(
+                    start = Offset(landTl.x, landTl.y - offsetPx),
+                    end = Offset(landTl.x + landSizePx.width, landTl.y - offsetPx),
+                    label = landWLabel,
+                    lineColor = plotBorderColor,
+                    badgeBgColor = plotBorderColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
+                )
+                drawDimensionCallout(
+                    start = Offset(landTl.x - offsetPx, landTl.y),
+                    end = Offset(landTl.x - offsetPx, landTl.y + landSizePx.height),
+                    label = landLLabel,
+                    lineColor = plotBorderColor,
+                    badgeBgColor = plotBorderColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
+                )
+            }
+
             // 2. Rooms (Fill + Walls + Labels)
             val wallStrokePx = (4.5f * density.density * uiState.zoom).coerceIn(3f, 12f)
             val selectedRoomId = (uiState.selection as? Selection.Room)?.id

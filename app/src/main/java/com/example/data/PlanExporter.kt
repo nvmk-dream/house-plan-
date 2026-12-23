@@ -89,7 +89,7 @@ object PlanExporter {
         for (gx in 0..width step 40) canvas.drawLine(gx.toFloat(), 0f, gx.toFloat(), height.toFloat(), gridPaint)
         for (gy in 0..height step 40) canvas.drawLine(0f, gy.toFloat(), width.toFloat(), gy.toFloat(), gridPaint)
 
-        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions)
+        val bounds = PlanGeometry.computePlanBounds(state.rooms, state.dimensions, state.landSize)
         val pad = 160f
         val scale = min((width - pad * 2f) / bounds.width, (height - pad * 2f - 90f) / bounds.height)
             .coerceIn(30f, 180f)
@@ -113,6 +113,20 @@ object PlanExporter {
             textAlign = Paint.Align.CENTER
             typeface = monoType
             textSize = 20f
+        }
+
+        if (state.landSize.showBoundary) {
+            val plotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (state.isBlueprintMode) Color.parseColor("#38BDF8") else Color.parseColor("#0F766E")
+                style = Paint.Style.STROKE
+                strokeWidth = 4f
+                pathEffect = DashPathEffect(floatArrayOf(18f, 10f), 0f)
+            }
+            val ll = originX
+            val lt = originY
+            val lr = originX + state.landSize.widthMeters * scale
+            val lb = originY + state.landSize.heightMeters * scale
+            canvas.drawRect(ll, lt, lr, lb, plotPaint)
         }
 
         state.rooms.forEach { room ->
@@ -238,7 +252,9 @@ object PlanExporter {
             textSize = 28f
         }
         val totalArea = DimensionFormatter.formatArea(state.totalAreaSqMeters, state.unitSystem)
-        canvas.drawText("${state.planName}  •  ${state.rooms.size} Rooms  •  $totalArea", 40f, height - 28f, headerText)
+        val landW = DimensionFormatter.formatLengthCompact(state.landSize.widthMeters, state.unitSystem)
+        val landL = DimensionFormatter.formatLengthCompact(state.landSize.heightMeters, state.unitSystem)
+        canvas.drawText("${state.planName}  •  Land: $landW × $landL  •  Built: $totalArea", 40f, height - 28f, headerText)
 
         return bitmap
     }

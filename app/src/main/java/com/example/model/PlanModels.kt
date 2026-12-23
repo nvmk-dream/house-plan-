@@ -32,17 +32,30 @@ enum class OpeningKind(val label: String) {
     WINDOW("Window")
 }
 
+enum class AttachedBathCorner(val label: String) {
+    BOTTOM_RIGHT("Bottom-Right"),
+    TOP_RIGHT("Top-Right"),
+    BOTTOM_LEFT("Bottom-Left"),
+    TOP_LEFT("Top-Left")
+}
+
 enum class RoomType(
     val displayName: String,
     val fillLight: Color,
     val fillDark: Color,
     val accent: Color
 ) {
-    LIVING(
-        "Living Room",
+    HALL(
+        "Hall",
         Color(0xFFE7F0FA),
         Color(0xFF16324F),
         Color(0xFF1B5299)
+    ),
+    LIVING(
+        "Living Room",
+        Color(0xFFE8EEFC),
+        Color(0xFF1B2E4B),
+        Color(0xFF2563EB)
     ),
     BEDROOM(
         "Bedroom",
@@ -88,6 +101,14 @@ enum class RoomType(
     )
 }
 
+data class LandSize(
+    val widthMeters: Float = 9.144f,   // 30 ft
+    val heightMeters: Float = 12.192f, // 40 ft
+    val showBoundary: Boolean = true
+) {
+    val areaSqMeters: Float get() = widthMeters * heightMeters
+}
+
 data class RoomItem(
     val id: String,
     val name: String,
@@ -130,6 +151,7 @@ data class DimensionLine(
 
 data class PlanSnapshot(
     val planName: String,
+    val landSize: LandSize,
     val rooms: List<RoomItem>,
     val openings: List<OpeningItem>,
     val dimensions: List<DimensionLine>
@@ -150,8 +172,28 @@ enum class ResizeHandle {
 }
 
 object DimensionFormatter {
-    private const val METERS_TO_FEET = 3.28084f
+    const val METERS_TO_FEET = 3.28084f
     private const val SQ_METERS_TO_SQ_FEET = 10.7639f
+
+    fun toMeters(valueInUnit: Float, unit: UnitSystem): Float = when (unit) {
+        UnitSystem.METERS -> valueInUnit
+        UnitSystem.FEET -> valueInUnit / METERS_TO_FEET
+    }
+
+    fun fromMeters(meters: Float, unit: UnitSystem): Float = when (unit) {
+        UnitSystem.METERS -> meters
+        UnitSystem.FEET -> meters * METERS_TO_FEET
+    }
+
+    fun formatEditableNumber(meters: Float, unit: UnitSystem): String {
+        val value = fromMeters(meters, unit)
+        val rounded = (value * 100f).roundToInt() / 100f
+        return if (rounded % 1f == 0f) {
+            rounded.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        }
+    }
 
     fun formatLength(meters: Float, unit: UnitSystem): String {
         return when (unit) {
