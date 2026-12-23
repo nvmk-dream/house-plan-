@@ -219,4 +219,32 @@ class PlanGeometryTest {
             assertEquals(true, master.centerY > halfH)
         }
     }
+
+    @Test
+    fun saved40x30Plan_hasExact32x22BuildingInside40x30Land() {
+        val snap = com.example.data.PlanTemplates.twoBhk40x30SetbackPlan()
+        assertEquals(40f, DimensionFormatter.fromMeters(snap.landSize.widthMeters, UnitSystem.FEET), 0.05f)
+        assertEquals(30f, DimensionFormatter.fromMeters(snap.landSize.heightMeters, UnitSystem.FEET), 0.05f)
+        assertEquals(com.example.model.FacingDirection.SOUTH, snap.facingDirection)
+
+        val minX = snap.rooms.minOf { it.x }
+        val maxX = snap.rooms.maxOf { it.right }
+        val minY = snap.rooms.minOf { it.y }
+        val maxY = snap.rooms.maxOf { it.bottom }
+
+        assertEquals(6f, DimensionFormatter.fromMeters(minX, UnitSystem.FEET), 0.05f)
+        assertEquals(38f, DimensionFormatter.fromMeters(maxX, UnitSystem.FEET), 0.05f)
+        assertEquals(32f, DimensionFormatter.fromMeters(maxX - minX, UnitSystem.FEET), 0.05f)
+
+        assertEquals(3f, DimensionFormatter.fromMeters(minY, UnitSystem.FEET), 0.05f)
+        assertEquals(25f, DimensionFormatter.fromMeters(maxY, UnitSystem.FEET), 0.05f)
+        assertEquals(22f, DimensionFormatter.fromMeters(maxY - minY, UnitSystem.FEET), 0.05f)
+
+        assertEquals(true, snap.rooms.any { it.name == "Hall" })
+        assertEquals(true, snap.rooms.any { it.name == "Kitchen" })
+        assertEquals(true, snap.rooms.any { it.name == "Pooja Room" })
+        assertEquals(true, snap.rooms.any { it.name == "Master Bedroom" })
+        assertEquals(true, snap.rooms.any { it.name == "Utilities" })
+        assertEquals(2, snap.rooms.count { it.name == "Attached Bath" })
+    }
 }

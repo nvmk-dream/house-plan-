@@ -118,6 +118,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<FloorPlanUiState> = _uiState.asStateFlow()
 
     init {
+        repository.ensureSeededPlans()
         val initial = PlanTemplates.twoBhkResidence()
         _uiState.update {
             it.copy(

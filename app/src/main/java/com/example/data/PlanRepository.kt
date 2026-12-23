@@ -26,8 +26,17 @@ data class SavedPlanMeta(
 )
 
 class PlanRepository(context: Context) {
-    private val plansDir = File(context.filesDir, "saved_plans").apply {
+    private val appContext = context.applicationContext
+    private val plansDir = File(appContext.filesDir, "saved_plans").apply {
         if (!exists()) mkdirs()
+    }
+
+    fun ensureSeededPlans() {
+        val prefs = appContext.getSharedPreferences("plancraft_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("seeded_40x30_32x22_v1", false)) {
+            savePlan(PlanTemplates.twoBhk40x30SetbackPlan(), isFavorite = false)
+            prefs.edit().putBoolean("seeded_40x30_32x22_v1", true).apply()
+        }
     }
 
     fun listSavedPlans(): List<SavedPlanMeta> {
