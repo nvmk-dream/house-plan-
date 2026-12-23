@@ -265,6 +265,172 @@ object PlanGeometry {
             else -> current
         }
     }
+
+    fun computeRenderedWallSegments(
+        rooms: List<RoomItem>,
+        removedWalls: List<WallCut>
+    ): List<WallSegment> {
+        val result = mutableListOf<WallSegment>()
+        val coordEps = 0.08f
+
+        for (room in rooms) {
+            val rawWalls = listOf(
+                WallSegment(room.id, true, room.y, room.x, room.right),
+                WallSegment(room.id, true, room.bottom, room.x, room.right),
+                WallSegment(room.id, false, room.x, room.y, room.bottom),
+                WallSegment(room.id, false, room.right, room.y, room.bottom)
+            )
+            for (wall in rawWalls) {
+                val matchingCuts = removedWalls.filter { cut ->
+                    cut.isHorizontal == wall.isHorizontal &&
+                        abs(cut.coordMeters - wall.coordMeters) <= coordEps
+                }
+                if (matchingCuts.isEmpty()) {
+                    result.add(wall)
+                } else {
+                    val remaining = subtractIntervals(
+                        start = wall.startMeters,
+                        end = wall.endMeters,
+                        cuts = matchingCuts.map { it.startMeters to it.endMeters }
+                    )
+                    remaining.forEach { (s, e) ->
+                        if (e - s >= 0.04f) {
+                            result.add(wall.copy(startMeters = s, endMeters = e))
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    fun computeSelectableWallSegments(
+        rooms: List<RoomItem>,
+        removedWalls: List<WallCut>
+    ): List<WallSegment> {
+        val rendered = computeRenderedWallSegments(rooms, removedWalls)
+        if (rendered.isEmpty()) return emptyList()
+
+        val horizontals = rendered.filter { it.isHorizontal }
+        val verticals = rendered.filter { !it.isHorizontal }
+        val junctionEps = 0.14f
+        val endMargin = 0.08f
+
+        val splitSegments = mutableListOf<WallSegment>()
+        for (seg in rendered) {
+            val orthoList = if (seg.isHorizontal) verticals else horizontals
+            val splitPoints = mutableListOf(seg.startMeters, seg.endMeters)
+            for (ortho in orthoList) {
+                val c = ortho.coordMeters
+                if (c > seg.startMeters + endMargin && c < seg.endMeters - endMargin) {
+                    val touchesCoord = seg.coordMeters >= ortho.startMeters - junctionEps &&
+                        seg.coordMeters <= ortho.endMeters + junctionEps
+                    if (touchesCoord) {
+                        splitPoints.add(c)
+                    }
+                }
+            }
+            splitPoints.sort()
+            var i = 0
+            while (i < splitPoints.size - 1) {
+                val a = splitPoints[i]
+                val b = splitPoints[i + 1]
+                if (b - a >= 0.20f) {
+                    splitSegments.add(seg.copy(startMeters = a, endMeters = b))
+                }
+                i++
+            }
+        }
+
+        // Merge/deduplicate shared collinear segments from adjacent rooms
+        val deduped = mutableListOf<WallSegment>()
+        for (seg in splitSegments) {
+            val duplicate = deduped.any { existing ->
+                existing.isHorizontal == seg.isHorizontal &&
+                    abs(existing.coordMeters - seg.coordMeters) <= 0.08f &&
+                    abs(existing.startMeters - seg.startMeters) <= 0.12f &&
+                    abs(existing.endMeters - seg.endMeters) <= 0.12f
+            }
+            if (!duplicate) {
+                deduped.add(seg)
+            }
+        }
+        return deduped
+    }
+
+    fun findNearestSelectableWallSegment(
+        worldPoint: Offset,
+        rooms: List<RoomItem>,
+        removedWalls: List<WallCut>,
+        maxDistanceMeters: Float = 0.75f
+    ): WallSegment? {
+        val candidates = computeSelectableWallSegments(rooms, removedWalls)
+        var best: WallSegment? = null
+        var bestDist = maxDistanceMeters
+        for (seg in candidates) {
+            val (a, b) = if (seg.isHorizontal) {
+                Offset(seg.startMeters, seg.coordMeters) to Offset(seg.endMeters, seg.coordMeters)
+            } else {
+                Offset(seg.coordMeters, seg.startMeters) to Offset(seg.coordMeters, seg.endMeters)
+            }
+            val dist = pointToSegmentDistance(worldPoint, a, b)
+            if (dist <= bestDist) {
+                bestDist = dist
+                best = seg
+            }
+        }
+        return best
+    }
+
+    fun projectPointAlongWallSegment(worldPoint: Offset, segment: WallSegment): Float {
+        val len = (segment.endMeters - segment.startMeters).coerceAtLeast(0.01f)
+        val coord = if (segment.isHorizontal) worldPoint.x else worldPoint.y
+        return ((coord - segment.startMeters) / len).coerceIn(0f, 1f)
+    }
+
+    fun isOpeningAffectedByWallCut(room: RoomItem, opening: OpeningItem, cut: WallCut): Boolean {
+        val geom = computeOpeningGeometry(room, opening)
+        val isHoriz = opening.wallSide == WallSide.TOP || opening.wallSide == WallSide.BOTTOM
+        if (isHoriz != cut.isHorizontal) return false
+        val wallCoord = if (isHoriz) geom.center.y else geom.center.x
+        val alongCoord = if (isHoriz) geom.center.x else geom.center.y
+        return abs(wallCoord - cut.coordMeters) <= 0.08f &&
+            alongCoord >= cut.startMeters - 0.05f &&
+            alongCoord <= cut.endMeters + 0.05f
+    }
+
+    private fun subtractIntervals(
+        start: Float,
+        end: Float,
+        cuts: List<Pair<Float, Float>>
+    ): List<Pair<Float, Float>> {
+        var spans = listOf(start to end)
+        for ((cutS, cutE) in cuts) {
+            val s = min(cutS, cutE)
+            val e = max(cutS, cutE)
+            val next = mutableListOf<Pair<Float, Float>>()
+            for ((a, b) in spans) {
+                if (e <= a + 0.01f || s >= b - 0.01f) {
+                    next.add(a to b)
+                } else {
+                    if (s > a + 0.02f) next.add(a to s)
+                    if (e < b - 0.02f) next.add(e to b)
+                }
+            }
+            spans = next
+        }
+        return spans
+    }
+}
+
+data class WallSegment(
+    val roomId: String,
+    val isHorizontal: Boolean,
+    val coordMeters: Float,
+    val startMeters: Float,
+    val endMeters: Float
+) {
+    val lengthMeters: Float get() = (endMeters - startMeters).coerceAtLeast(0f)
 }
 
 data class PlanBounds(

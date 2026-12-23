@@ -158,6 +158,20 @@ class PlanRepository(context: Context) {
         }
         root.put("dimensions", dimsArr)
 
+        val cutsArr = JSONArray()
+        snapshot.removedWalls.forEach { cut ->
+            cutsArr.put(
+                JSONObject().apply {
+                    put("id", cut.id)
+                    put("isHorizontal", cut.isHorizontal)
+                    put("coordMeters", cut.coordMeters.toDouble())
+                    put("startMeters", cut.startMeters.toDouble())
+                    put("endMeters", cut.endMeters.toDouble())
+                }
+            )
+        }
+        root.put("removedWalls", cutsArr)
+
         return root.toString(2)
     }
 
@@ -229,12 +243,28 @@ class PlanRepository(context: Context) {
             )
         }
 
+        val removedWalls = mutableListOf<com.example.model.WallCut>()
+        val cutsArr = root.optJSONArray("removedWalls") ?: JSONArray()
+        for (i in 0 until cutsArr.length()) {
+            val obj = cutsArr.getJSONObject(i)
+            removedWalls.add(
+                com.example.model.WallCut(
+                    id = obj.getString("id"),
+                    isHorizontal = obj.optBoolean("isHorizontal", true),
+                    coordMeters = obj.optDouble("coordMeters", 0.0).toFloat(),
+                    startMeters = obj.optDouble("startMeters", 0.0).toFloat(),
+                    endMeters = obj.optDouble("endMeters", 0.0).toFloat()
+                )
+            )
+        }
+
         return PlanSnapshot(
             planName = planName,
             landSize = landSize,
             rooms = rooms,
             openings = openings,
-            dimensions = dimensions
+            dimensions = dimensions,
+            removedWalls = removedWalls
         )
     }
 }

@@ -192,7 +192,9 @@ fun FloorPlanCanvas(
                                 val hitRadiusMeters = hitRadiusPx / pxPerM
                                 if (s.activeTool == EditorTool.DRAW_ROOM ||
                                     s.activeTool == EditorTool.MEASURE ||
-                                    s.activeTool == EditorTool.SELECT
+                                    s.activeTool == EditorTool.SELECT ||
+                                    s.activeTool == EditorTool.PLACE_DOOR ||
+                                    s.activeTool == EditorTool.WALL_REMOVE
                                 ) {
                                     latestOnDragStart(toWorld(startScreen, s), hitRadiusMeters)
                                     startedItemDrag = latestIsDraggingItem()
@@ -291,7 +293,7 @@ fun FloorPlanCanvas(
                 )
             }
 
-            // 2. Rooms (Fill + Walls + Labels)
+            // 2. Rooms (Fill + Kept Wall Segments + Labels)
             val wallStrokePx = (4.5f * density.density * uiState.zoom).coerceIn(3f, 12f)
             val selectedRoomId = (uiState.selection as? Selection.Room)?.id
 
@@ -307,14 +309,6 @@ fun FloorPlanCanvas(
                     size = roomSize
                 )
 
-                // Architectural wall outline
-                drawRect(
-                    color = if (isSelected) accentColor else wallColor,
-                    topLeft = topLeft,
-                    size = roomSize,
-                    style = Stroke(width = if (isSelected) wallStrokePx * 1.25f else wallStrokePx)
-                )
-
                 drawRoomAnnotations(
                     room = room,
                     topLeft = topLeft,
@@ -325,6 +319,91 @@ fun FloorPlanCanvas(
                     accentColor = accentColor,
                     headingTypeface = headingTypeface,
                     monoTypeface = monoTypeface
+                )
+            }
+
+            // Draw remaining wall segments cleanly (respecting removedWalls)
+            val wallSegments = PlanGeometry.computeRenderedWallSegments(uiState.rooms, uiState.removedWalls)
+            wallSegments.forEach { seg ->
+                val isRoomSel = seg.roomId == selectedRoomId
+                val p1 = if (seg.isHorizontal) {
+                    worldToScreen(seg.startMeters, seg.coordMeters)
+                } else {
+                    worldToScreen(seg.coordMeters, seg.startMeters)
+                }
+                val p2 = if (seg.isHorizontal) {
+                    worldToScreen(seg.endMeters, seg.coordMeters)
+                } else {
+                    worldToScreen(seg.coordMeters, seg.endMeters)
+                }
+                drawLine(
+                    color = if (isRoomSel) accentColor else wallColor,
+                    start = p1,
+                    end = p2,
+                    strokeWidth = if (isRoomSel) wallStrokePx * 1.25f else wallStrokePx,
+                    cap = StrokeCap.Square
+                )
+            }
+
+            // 2.5 Highlighted Wall Segment for Wall Remove Tool
+            uiState.selectedWallTarget?.let { target ->
+                val fullP1 = if (target.isHorizontal) {
+                    worldToScreen(target.fullStartMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.fullStartMeters)
+                }
+                val fullP2 = if (target.isHorizontal) {
+                    worldToScreen(target.fullEndMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.fullEndMeters)
+                }
+                drawLine(
+                    color = highlightColor.copy(alpha = 0.45f),
+                    start = fullP1,
+                    end = fullP2,
+                    strokeWidth = wallStrokePx * 1.4f,
+                    cap = StrokeCap.Round
+                )
+
+                val cutP1 = if (target.isHorizontal) {
+                    worldToScreen(target.cutStartMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.cutStartMeters)
+                }
+                val cutP2 = if (target.isHorizontal) {
+                    worldToScreen(target.cutEndMeters, target.coordMeters)
+                } else {
+                    worldToScreen(target.coordMeters, target.cutEndMeters)
+                }
+                val removeColor = if (isBlueprint) Color(0xFFF87171) else Color(0xFFDC2626)
+                drawLine(
+                    color = removeColor.copy(alpha = 0.30f),
+                    start = cutP1,
+                    end = cutP2,
+                    strokeWidth = wallStrokePx * 3.2f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = removeColor,
+                    start = cutP1,
+                    end = cutP2,
+                    strokeWidth = wallStrokePx * 1.65f,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(color = Color.White, radius = 6.5f * density.density, center = cutP1)
+                drawCircle(color = removeColor, radius = 4.5f * density.density, center = cutP1)
+                drawCircle(color = Color.White, radius = 6.5f * density.density, center = cutP2)
+                drawCircle(color = removeColor, radius = 4.5f * density.density, center = cutP2)
+
+                val mid = Offset((cutP1.x + cutP2.x) / 2f, (cutP1.y + cutP2.y) / 2f)
+                val badgeOffset = if (target.isHorizontal) Offset(0f, -18f * density.density) else Offset(0f, 0f)
+                val lenText = "Cut: ${DimensionFormatter.formatLength(target.cutLengthMeters, uiState.unitSystem)}"
+                drawFloatingBadge(
+                    center = mid + badgeOffset,
+                    text = lenText,
+                    bgColor = removeColor,
+                    monoTypeface = monoTypeface,
+                    densityScale = density.density
                 )
             }
 
@@ -349,6 +428,35 @@ fun FloorPlanCanvas(
                     isSelected = isSelected,
                     isBlueprint = isBlueprint
                 )
+            }
+
+            // 3.5 Live Door Placement Preview when dragging along walls
+            uiState.draftOpeningPreview?.let { draftOp ->
+                val hostRoom = roomMap[draftOp.roomId]
+                if (hostRoom != null) {
+                    val geom = PlanGeometry.computeOpeningGeometry(hostRoom, draftOp)
+                    drawOpeningSymbol(
+                        opening = draftOp,
+                        geom = geom,
+                        originX = originX,
+                        originY = originY,
+                        pxPerMeter = pxPerMeter,
+                        wallStrokePx = wallStrokePx,
+                        paperColor = paperColor,
+                        wallColor = wallColor,
+                        accentColor = accentColor,
+                        isSelected = true,
+                        isBlueprint = isBlueprint
+                    )
+                    val cScreen = Offset(originX + geom.center.x * pxPerMeter, originY + geom.center.y * pxPerMeter)
+                    drawFloatingBadge(
+                        center = Offset(cScreen.x, cScreen.y - 22f * density.density),
+                        text = "${draftOp.kind.label} (${DimensionFormatter.formatLengthCompact(draftOp.widthMeters, uiState.unitSystem)})",
+                        bgColor = accentColor,
+                        monoTypeface = monoTypeface,
+                        densityScale = density.density
+                    )
+                }
             }
 
             // 4. Persistent Dimension Lines
@@ -597,17 +705,23 @@ private fun DrawScope.drawOpeningSymbol(
         OpeningKind.DOOR_SLIDING -> {
             val normal = geom.inwardNormal * (wallStrokePx * 0.45f)
             drawLine(
+                color = symbolColor.copy(alpha = 0.45f),
+                start = pStart,
+                end = pEnd,
+                strokeWidth = 1.2f * density
+            )
+            drawLine(
                 color = symbolColor,
                 start = pStart + normal,
-                end = cScreen + normal + geom.tangent * (halfPx * 0.15f),
-                strokeWidth = 2.8f * density,
+                end = cScreen + normal + geom.tangent * (halfPx * 0.16f),
+                strokeWidth = 3.0f * density,
                 cap = StrokeCap.Round
             )
             drawLine(
                 color = symbolColor,
-                start = cScreen - normal - geom.tangent * (halfPx * 0.15f),
+                start = cScreen - normal - geom.tangent * (halfPx * 0.16f),
                 end = pEnd - normal,
-                strokeWidth = 2.8f * density,
+                strokeWidth = 3.0f * density,
                 cap = StrokeCap.Round
             )
         }
@@ -640,6 +754,72 @@ private fun DrawScope.drawOpeningSymbol(
 
             drawLine(color = symbolColor, start = pStart, end = leftLeafEnd, strokeWidth = 2.5f * density, cap = StrokeCap.Round)
             drawLine(color = symbolColor, start = pEnd, end = rightLeafEnd, strokeWidth = 2.5f * density, cap = StrokeCap.Round)
+        }
+
+        OpeningKind.DOOR_WOODEN -> {
+            val woodColor = if (isSelected) accentColor else if (isBlueprint) Color(0xFFF59E0B) else Color(0xFF92400E)
+            val woodArcColor = if (isSelected) accentColor.copy(alpha = 0.78f) else woodColor.copy(alpha = 0.6f)
+            val dirNormal = if (opening.swingInward) geom.inwardNormal else geom.inwardNormal * -1f
+            val hinge = if (opening.swingFlip) pEnd else pStart
+            val latch = if (opening.swingFlip) pStart else pEnd
+            val radius = halfPx * 2f
+            val leafEnd = Offset(hinge.x + dirNormal.x * radius, hinge.y + dirNormal.y * radius)
+
+            // Timber door jamb blocks at wall cut edges
+            drawCircle(color = woodColor, radius = 3.6f * density, center = pStart)
+            drawCircle(color = woodColor, radius = 3.6f * density, center = pEnd)
+
+            drawDoorArc(hinge, latch, leafEnd, radius, woodArcColor, density)
+            // Solid thicker wooden panel leaf
+            drawLine(
+                color = woodColor,
+                start = hinge,
+                end = leafEnd,
+                strokeWidth = 4.6f * density,
+                cap = StrokeCap.Butt
+            )
+            // Inner timber panel highlight
+            drawLine(
+                color = Color(0xFFFDE68A).copy(alpha = 0.7f),
+                start = hinge,
+                end = leafEnd,
+                strokeWidth = 1.4f * density,
+                cap = StrokeCap.Butt
+            )
+        }
+
+        OpeningKind.DOOR_GLASS -> {
+            val glassColor = if (isSelected) accentColor else if (isBlueprint) Color(0xFF38BDF8) else Color(0xFF0284C7)
+            val glassArcColor = if (isSelected) accentColor.copy(alpha = 0.78f) else glassColor.copy(alpha = 0.55f)
+            val dirNormal = if (opening.swingInward) geom.inwardNormal else geom.inwardNormal * -1f
+            val hinge = if (opening.swingFlip) pEnd else pStart
+            val latch = if (opening.swingFlip) pStart else pEnd
+            val radius = halfPx * 2f
+            val leafEnd = Offset(hinge.x + dirNormal.x * radius, hinge.y + dirNormal.y * radius)
+            val leafTangent = Offset(
+                (if (opening.swingFlip) -geom.tangent.x else geom.tangent.x) * (1.8f * density),
+                (if (opening.swingFlip) -geom.tangent.y else geom.tangent.y) * (1.8f * density)
+            )
+
+            drawCircle(color = symbolColor, radius = 2.6f * density, center = pStart)
+            drawCircle(color = symbolColor, radius = 2.6f * density, center = pEnd)
+
+            drawDoorArc(hinge, latch, leafEnd, radius, glassArcColor, density)
+            // Double glazed glass leaf lines
+            drawLine(
+                color = glassColor,
+                start = hinge + leafTangent,
+                end = leafEnd + leafTangent,
+                strokeWidth = 1.8f * density,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = glassColor,
+                start = hinge - leafTangent,
+                end = leafEnd - leafTangent,
+                strokeWidth = 1.8f * density,
+                cap = StrokeCap.Round
+            )
         }
     }
 

@@ -96,4 +96,52 @@ class PlanGeometryTest {
         assertEquals(1, snapshot.rooms.count { it.type == RoomType.POOJA })
         assertEquals(1, snapshot.rooms.count { it.type == RoomType.PARKING })
     }
+
+    @Test
+    fun wallRemove_splitsAtPerpendicularJunctionsAndSubtractsPartialCutCleanly() {
+        val hall = RoomItem("r_hall", "Hall", RoomType.HALL, 0f, 0f, 4f, 4f)
+        val dining = RoomItem("r_din", "Dining", RoomType.DINING, 4f, 0f, 4f, 4f)
+        val corridor = RoomItem("r_corr", "Corridor", RoomType.HALLWAY, 0f, 4f, 8f, 2f)
+        val rooms = listOf(hall, dining, corridor)
+
+        // Wall at y = 4.0 runs 0..8, split at x = 4.0 by Hall/Dining vertical wall
+        val selectable = PlanGeometry.computeSelectableWallSegments(rooms, emptyList())
+        val hallBottomSeg = selectable.find { it.isHorizontal && kotlin.math.abs(it.coordMeters - 4f) < 0.05f && it.startMeters < 0.1f }
+        assertNotNull(hallBottomSeg)
+        assertEquals(0f, hallBottomSeg?.startMeters ?: -1f, 0.01f)
+        assertEquals(4f, hallBottomSeg?.endMeters ?: -1f, 0.01f)
+
+        // Partial cut from 1.0m to 3.0m along y = 4.0 leaves [0..1] and [3..4] on Hall bottom and [4..8] on Dining/Corridor intact
+        val cut = com.example.model.WallCut("wc1", isHorizontal = true, coordMeters = 4f, startMeters = 1f, endMeters = 3f)
+        val rendered = PlanGeometry.computeRenderedWallSegments(rooms, listOf(cut))
+        val hallKept = rendered.filter { it.roomId == "r_hall" && it.isHorizontal && kotlin.math.abs(it.coordMeters - 4f) < 0.05f }
+        assertEquals(2, hallKept.size)
+        assertEquals(0f, hallKept[0].startMeters, 0.01f)
+        assertEquals(1f, hallKept[0].endMeters, 0.01f)
+        assertEquals(3f, hallKept[1].startMeters, 0.01f)
+        assertEquals(4f, hallKept[1].endMeters, 0.01f)
+
+        // Adjacent room walls at y=0, x=0, x=8 remain completely intact
+        val hallTop = rendered.filter { it.roomId == "r_hall" && it.isHorizontal && kotlin.math.abs(it.coordMeters - 0f) < 0.05f }
+        assertEquals(1, hallTop.size)
+        assertEquals(4f, hallTop[0].lengthMeters, 0.01f)
+    }
+
+    @Test
+    fun allFiveDoorKinds_areSupportedAndAffectedByWallCutCheckWorks() {
+        val doorKinds = listOf(
+            OpeningKind.DOOR_SINGLE,
+            OpeningKind.DOOR_DOUBLE,
+            OpeningKind.DOOR_SLIDING,
+            OpeningKind.DOOR_WOODEN,
+            OpeningKind.DOOR_GLASS
+        )
+        assertEquals(5, doorKinds.size)
+
+        val door = OpeningItem("d_wood", "r1", WallSide.TOP, 0.5f, 0.9144f, OpeningKind.DOOR_WOODEN)
+        val cutHit = com.example.model.WallCut("wc_hit", isHorizontal = true, coordMeters = 0f, startMeters = 2.0f, endMeters = 3.0f)
+        val cutMiss = com.example.model.WallCut("wc_miss", isHorizontal = true, coordMeters = 0f, startMeters = 0f, endMeters = 1.5f)
+        assertEquals(true, PlanGeometry.isOpeningAffectedByWallCut(livingRoom, door, cutHit))
+        assertEquals(false, PlanGeometry.isOpeningAffectedByWallCut(livingRoom, door, cutMiss))
+    }
 }

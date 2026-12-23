@@ -21,8 +21,10 @@ import com.example.model.PlanSnapshot
 import com.example.model.ResizeHandle
 import com.example.model.RoomItem
 import com.example.model.RoomType
+import com.example.model.SelectedWallTarget
 import com.example.model.Selection
 import com.example.model.UnitSystem
+import com.example.model.WallCut
 import com.example.model.WallSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,9 +54,19 @@ data class FloorPlanUiState(
     val rooms: List<RoomItem> = emptyList(),
     val openings: List<OpeningItem> = emptyList(),
     val dimensions: List<DimensionLine> = emptyList(),
+    val removedWalls: List<WallCut> = emptyList(),
     val activeTool: EditorTool = EditorTool.SELECT,
     val activeRoomType: RoomType = RoomType.HALL,
     val activeDoorKind: OpeningKind = OpeningKind.DOOR_SINGLE,
+    val activeDoorWidthMeters: Float = 0.9144f,
+    val activeDoorSwingInward: Boolean = true,
+    val activeDoorSwingFlip: Boolean = false,
+    val isDoorPanelOpen: Boolean = false,
+    val isDoorPlacementArmed: Boolean = false,
+    val editingOpeningId: String? = null,
+    val draftOpeningPreview: OpeningItem? = null,
+    val selectedWallTarget: SelectedWallTarget? = null,
+    val isWallRemovePanelOpen: Boolean = false,
     val selection: Selection = Selection.None,
     val unitSystem: UnitSystem = UnitSystem.FEET,
     val snapToGrid: Boolean = true,
@@ -80,6 +92,9 @@ data class FloorPlanUiState(
 
     val selectedDimension: DimensionLine?
         get() = (selection as? Selection.Dimension)?.let { sel -> dimensions.find { it.id == sel.id } }
+
+    val editingOpening: OpeningItem?
+        get() = editingOpeningId?.let { id -> openings.find { it.id == id } }
 }
 
 class FloorPlanViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,6 +109,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     private var activeResizeHandle: ResizeHandle? = null
     private var drawStartWorld: Offset? = null
     private var measureStartWorld: Offset? = null
+    private var wallDragSegment: com.example.model.WallSegment? = null
+    private var wallDragStartRatio: Float = 0f
 
     private val _uiState = MutableStateFlow(FloorPlanUiState())
     val uiState: StateFlow<FloorPlanUiState> = _uiState.asStateFlow()
@@ -107,6 +124,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 rooms = initial.rooms,
                 openings = initial.openings,
                 dimensions = initial.dimensions,
+                removedWalls = initial.removedWalls,
                 savedPlans = repository.listSavedPlans()
             )
         }
@@ -119,7 +137,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             landSize = s.landSize,
             rooms = s.rooms,
             openings = s.openings,
-            dimensions = s.dimensions
+            dimensions = s.dimensions,
+            removedWalls = s.removedWalls
         )
     }
 
@@ -140,6 +159,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 rooms = snapshot.rooms,
                 openings = snapshot.openings,
                 dimensions = snapshot.dimensions,
+                removedWalls = snapshot.removedWalls,
+                selectedWallTarget = null,
+                draftOpeningPreview = null,
                 selection = if (clearSelection) Selection.None else it.selection,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty()
@@ -175,8 +197,15 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 rooms = generated.rooms,
                 openings = generated.openings,
                 dimensions = generated.dimensions,
+                removedWalls = generated.removedWalls,
                 selection = Selection.None,
                 activeTool = EditorTool.SELECT,
+                isDoorPanelOpen = false,
+                isDoorPlacementArmed = false,
+                editingOpeningId = null,
+                draftOpeningPreview = null,
+                isWallRemovePanelOpen = false,
+                selectedWallTarget = null,
                 canUndo = false,
                 canRedo = false,
                 statusBanner = "Generated ${generated.planName}"
@@ -209,13 +238,48 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTool(tool: EditorTool) {
-        _uiState.update {
-            it.copy(
-                activeTool = tool,
-                draftRoom = null,
-                draftMeasure = null,
-                statusBanner = null
-            )
+        _uiState.update { state ->
+            when (tool) {
+                EditorTool.PLACE_DOOR -> state.copy(
+                    activeTool = EditorTool.PLACE_DOOR,
+                    isDoorPanelOpen = true,
+                    isDoorPlacementArmed = false,
+                    editingOpeningId = null,
+                    draftOpeningPreview = null,
+                    isWallRemovePanelOpen = false,
+                    selectedWallTarget = null,
+                    draftRoom = null,
+                    draftMeasure = null,
+                    statusBanner = null
+                )
+
+                EditorTool.WALL_REMOVE -> state.copy(
+                    activeTool = EditorTool.WALL_REMOVE,
+                    isWallRemovePanelOpen = true,
+                    selectedWallTarget = null,
+                    isDoorPanelOpen = false,
+                    isDoorPlacementArmed = false,
+                    editingOpeningId = null,
+                    draftOpeningPreview = null,
+                    selection = Selection.None,
+                    draftRoom = null,
+                    draftMeasure = null,
+                    statusBanner = null
+                )
+
+                else -> state.copy(
+                    activeTool = tool,
+                    isDoorPanelOpen = false,
+                    isDoorPlacementArmed = false,
+                    editingOpeningId = null,
+                    draftOpeningPreview = null,
+                    isWallRemovePanelOpen = false,
+                    selectedWallTarget = null,
+                    draftRoom = null,
+                    draftMeasure = null,
+                    statusBanner = null
+                )
+            }
         }
     }
 
@@ -224,7 +288,169 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setActiveDoorKind(kind: OpeningKind) {
-        _uiState.update { it.copy(activeDoorKind = kind) }
+        val defaultW = defaultWidthForOpening(kind)
+        _uiState.update {
+            it.copy(
+                activeDoorKind = kind,
+                activeDoorWidthMeters = defaultW
+            )
+        }
+    }
+
+    private fun defaultWidthForOpening(kind: OpeningKind): Float = when (kind) {
+        OpeningKind.DOOR_SINGLE -> 0.9144f   // 3 ft
+        OpeningKind.DOOR_DOUBLE -> 1.524f    // 5 ft
+        OpeningKind.DOOR_SLIDING -> 1.6764f  // 5.5 ft
+        OpeningKind.DOOR_WOODEN -> 0.9144f   // 3 ft
+        OpeningKind.DOOR_GLASS -> 1.2192f    // 4 ft
+        OpeningKind.WINDOW -> 1.3716f        // 4.5 ft
+    }
+
+    fun openDoorPanelForCreate() {
+        _uiState.update {
+            it.copy(
+                activeTool = EditorTool.PLACE_DOOR,
+                isDoorPanelOpen = true,
+                isDoorPlacementArmed = false,
+                editingOpeningId = null,
+                isWallRemovePanelOpen = false,
+                selectedWallTarget = null
+            )
+        }
+    }
+
+    fun openDoorPanelForEdit(opening: OpeningItem) {
+        _uiState.update {
+            it.copy(
+                isDoorPanelOpen = true,
+                isDoorPlacementArmed = false,
+                editingOpeningId = opening.id,
+                activeDoorKind = opening.kind,
+                activeDoorWidthMeters = opening.widthMeters,
+                activeDoorSwingInward = opening.swingInward,
+                activeDoorSwingFlip = opening.swingFlip,
+                isWallRemovePanelOpen = false,
+                selectedWallTarget = null
+            )
+        }
+    }
+
+    fun closeDoorPanel() {
+        _uiState.update {
+            it.copy(
+                isDoorPanelOpen = false,
+                editingOpeningId = null
+            )
+        }
+    }
+
+    fun armAddDoor(
+        kind: OpeningKind,
+        widthMeters: Float,
+        swingInward: Boolean,
+        swingFlip: Boolean
+    ) {
+        val safeW = widthMeters.coerceIn(0.45f, 3.6f)
+        _uiState.update {
+            it.copy(
+                activeTool = EditorTool.PLACE_DOOR,
+                activeDoorKind = kind,
+                activeDoorWidthMeters = safeW,
+                activeDoorSwingInward = swingInward,
+                activeDoorSwingFlip = swingFlip,
+                isDoorPanelOpen = false,
+                isDoorPlacementArmed = true,
+                editingOpeningId = null,
+                statusBanner = "Tap or drag along any wall to place ${kind.label}"
+            )
+        }
+    }
+
+    fun applyDoorEdit(
+        openingId: String,
+        kind: OpeningKind,
+        widthMeters: Float,
+        swingInward: Boolean,
+        swingFlip: Boolean
+    ) {
+        val safeW = widthMeters.coerceIn(0.45f, 3.6f)
+        pushUndoSnapshot(currentSnapshot())
+        _uiState.update { s ->
+            s.copy(
+                openings = s.openings.map {
+                    if (it.id == openingId) {
+                        it.copy(
+                            kind = kind,
+                            widthMeters = safeW,
+                            swingInward = swingInward,
+                            swingFlip = swingFlip
+                        )
+                    } else it
+                },
+                activeDoorKind = kind,
+                activeDoorWidthMeters = safeW,
+                activeDoorSwingInward = swingInward,
+                activeDoorSwingFlip = swingFlip,
+                isDoorPanelOpen = false,
+                editingOpeningId = null
+            )
+        }
+    }
+
+    fun updateSelectedWallRange(startRatio: Float, endRatio: Float) {
+        _uiState.update { s ->
+            val current = s.selectedWallTarget ?: return@update s
+            val clampedStart = startRatio.coerceIn(0f, 0.96f)
+            val clampedEnd = endRatio.coerceIn((clampedStart + 0.04f).coerceAtMost(1f), 1f)
+            s.copy(
+                selectedWallTarget = current.copy(
+                    selectionStartRatio = clampedStart,
+                    selectionEndRatio = clampedEnd
+                )
+            )
+        }
+    }
+
+    fun removeSelectedWallSegment() {
+        val state = _uiState.value
+        val target = state.selectedWallTarget ?: return
+        val cutStart = target.cutStartMeters
+        val cutEnd = target.cutEndMeters
+        if (cutEnd - cutStart < 0.15f) return
+
+        pushUndoSnapshot(currentSnapshot())
+        val newCut = WallCut(
+            id = "wc_${UUID.randomUUID().toString().take(8)}",
+            isHorizontal = target.isHorizontal,
+            coordMeters = target.coordMeters,
+            startMeters = cutStart,
+            endMeters = cutEnd
+        )
+        val roomMap = state.rooms.associateBy { it.id }
+        val survivingOpenings = state.openings.filterNot { op ->
+            val room = roomMap[op.roomId] ?: return@filterNot false
+            PlanGeometry.isOpeningAffectedByWallCut(room, op, newCut)
+        }
+        val removedLenLabel = DimensionFormatter.formatLengthCompact(newCut.endMeters - newCut.startMeters, state.unitSystem)
+        _uiState.update {
+            it.copy(
+                removedWalls = it.removedWalls + newCut,
+                openings = survivingOpenings,
+                selectedWallTarget = null,
+                statusBanner = "Removed $removedLenLabel wall segment"
+            )
+        }
+    }
+
+    fun cancelWallRemove() {
+        _uiState.update {
+            it.copy(
+                selectedWallTarget = null,
+                isWallRemovePanelOpen = false,
+                activeTool = EditorTool.SELECT,
+                statusBanner = null
+            )
+        }
     }
 
     fun toggleUnitSystem() {
@@ -315,11 +541,67 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             EditorTool.PLACE_DOOR -> {
-                placeOpeningNear(worldPoint, state.activeDoorKind, hitRadiusMeters.coerceAtLeast(0.85f))
+                val existingOp = PlanGeometry.hitTestOpening(worldPoint, state.rooms, state.openings, hitRadiusMeters)
+                if (existingOp != null && existingOp.isDoor) {
+                    _uiState.update {
+                        it.copy(
+                            selection = Selection.Opening(existingOp.id),
+                            isDoorPanelOpen = false
+                        )
+                    }
+                    return
+                }
+                placeOpeningNear(
+                    worldPoint = worldPoint,
+                    kind = state.activeDoorKind,
+                    widthMeters = state.activeDoorWidthMeters,
+                    swingInward = state.activeDoorSwingInward,
+                    swingFlip = state.activeDoorSwingFlip,
+                    maxDist = hitRadiusMeters.coerceAtLeast(0.85f)
+                )
             }
 
             EditorTool.PLACE_WINDOW -> {
-                placeOpeningNear(worldPoint, OpeningKind.WINDOW, hitRadiusMeters.coerceAtLeast(0.85f))
+                placeOpeningNear(
+                    worldPoint = worldPoint,
+                    kind = OpeningKind.WINDOW,
+                    widthMeters = 1.4f,
+                    swingInward = true,
+                    swingFlip = false,
+                    maxDist = hitRadiusMeters.coerceAtLeast(0.85f)
+                )
+            }
+
+            EditorTool.WALL_REMOVE -> {
+                val wallSeg = PlanGeometry.findNearestSelectableWallSegment(
+                    worldPoint = worldPoint,
+                    rooms = state.rooms,
+                    removedWalls = state.removedWalls,
+                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f)
+                )
+                if (wallSeg != null) {
+                    _uiState.update {
+                        it.copy(
+                            selectedWallTarget = SelectedWallTarget(
+                                isHorizontal = wallSeg.isHorizontal,
+                                coordMeters = wallSeg.coordMeters,
+                                fullStartMeters = wallSeg.startMeters,
+                                fullEndMeters = wallSeg.endMeters,
+                                selectionStartRatio = 0f,
+                                selectionEndRatio = 1f
+                            ),
+                            isWallRemovePanelOpen = true,
+                            statusBanner = null
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            selectedWallTarget = null,
+                            statusBanner = "Tap directly on a wall to select it for removal"
+                        )
+                    }
+                }
             }
 
             EditorTool.DRAW_ROOM -> {
@@ -337,7 +619,14 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun placeOpeningNear(worldPoint: Offset, kind: OpeningKind, maxDist: Float) {
+    private fun placeOpeningNear(
+        worldPoint: Offset,
+        kind: OpeningKind,
+        widthMeters: Float,
+        swingInward: Boolean,
+        swingFlip: Boolean,
+        maxDist: Float
+    ) {
         val state = _uiState.value
         if (state.rooms.isEmpty()) {
             _uiState.update { it.copy(statusBanner = "Draw a room first before placing openings") }
@@ -348,25 +637,22 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { it.copy(statusBanner = "Tap closer to a room wall to place") }
             return
         }
-        val defaultWidth = when (kind) {
-            OpeningKind.DOOR_SINGLE -> 0.9f
-            OpeningKind.DOOR_DOUBLE -> 1.5f
-            OpeningKind.DOOR_SLIDING -> 1.6f
-            OpeningKind.WINDOW -> 1.4f
-        }
         pushUndoSnapshot(currentSnapshot())
         val newOpening = OpeningItem(
             id = "op_${UUID.randomUUID().toString().take(8)}",
             roomId = snap.roomId,
             wallSide = snap.wallSide,
             offsetRatio = snap.offsetRatio,
-            widthMeters = defaultWidth,
-            kind = kind
+            widthMeters = widthMeters.coerceIn(0.45f, 3.6f),
+            kind = kind,
+            swingInward = swingInward,
+            swingFlip = swingFlip
         )
         _uiState.update {
             it.copy(
                 openings = it.openings + newOpening,
                 selection = Selection.Opening(newOpening.id),
+                isDoorPanelOpen = false,
                 statusBanner = null
             )
         }
@@ -380,6 +666,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         activeResizeHandle = null
         drawStartWorld = null
         measureStartWorld = null
+        wallDragSegment = null
 
         when (state.activeTool) {
             EditorTool.SELECT -> {
@@ -410,6 +697,55 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
+            EditorTool.PLACE_DOOR -> {
+                val hitOpening = PlanGeometry.hitTestOpening(worldPoint, state.rooms, state.openings, hitRadiusMeters)
+                if (hitOpening != null && hitOpening.isDoor) {
+                    _uiState.update { it.copy(selection = Selection.Opening(hitOpening.id)) }
+                    dragSnapshotBefore = currentSnapshot()
+                    return
+                }
+                val snap = PlanGeometry.findNearestWall(worldPoint, state.rooms, hitRadiusMeters.coerceAtLeast(0.85f))
+                if (snap != null) {
+                    val draft = OpeningItem(
+                        id = "op_${UUID.randomUUID().toString().take(8)}",
+                        roomId = snap.roomId,
+                        wallSide = snap.wallSide,
+                        offsetRatio = snap.offsetRatio,
+                        widthMeters = state.activeDoorWidthMeters.coerceIn(0.45f, 3.6f),
+                        kind = state.activeDoorKind,
+                        swingInward = state.activeDoorSwingInward,
+                        swingFlip = state.activeDoorSwingFlip
+                    )
+                    _uiState.update { it.copy(draftOpeningPreview = draft) }
+                }
+            }
+
+            EditorTool.WALL_REMOVE -> {
+                val wallSeg = PlanGeometry.findNearestSelectableWallSegment(
+                    worldPoint = worldPoint,
+                    rooms = state.rooms,
+                    removedWalls = state.removedWalls,
+                    maxDistanceMeters = hitRadiusMeters.coerceAtLeast(0.75f)
+                )
+                if (wallSeg != null) {
+                    wallDragSegment = wallSeg
+                    wallDragStartRatio = PlanGeometry.projectPointAlongWallSegment(worldPoint, wallSeg)
+                    _uiState.update {
+                        it.copy(
+                            selectedWallTarget = SelectedWallTarget(
+                                isHorizontal = wallSeg.isHorizontal,
+                                coordMeters = wallSeg.coordMeters,
+                                fullStartMeters = wallSeg.startMeters,
+                                fullEndMeters = wallSeg.endMeters,
+                                selectionStartRatio = 0f,
+                                selectionEndRatio = 1f
+                            ),
+                            isWallRemovePanelOpen = true
+                        )
+                    }
+                }
+            }
+
             EditorTool.DRAW_ROOM -> {
                 val snapped = Offset(
                     DimensionFormatter.snapValue(worldPoint.x, state.unitSystem, state.snapToGrid),
@@ -434,7 +770,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
-            EditorTool.PLACE_DOOR, EditorTool.PLACE_WINDOW -> Unit
+            EditorTool.PLACE_WINDOW -> Unit
         }
     }
 
@@ -444,19 +780,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             EditorTool.SELECT -> {
                 val selOpening = state.selectedOpening
                 if (selOpening != null && dragSnapshotBefore != null && dragRoomStart == null) {
-                    val hostRoom = state.rooms.find { it.id == selOpening.roomId } ?: return
-                    val newRatio = PlanGeometry.projectPointToWallRatio(
-                        currentWorldPoint,
-                        hostRoom,
-                        selOpening.wallSide
-                    )
-                    _uiState.update { s ->
-                        s.copy(
-                            openings = s.openings.map {
-                                if (it.id == selOpening.id) it.copy(offsetRatio = newRatio) else it
-                            }
-                        )
-                    }
+                    moveOpeningToNearestWall(selOpening, currentWorldPoint, state.rooms)
                     return
                 }
 
@@ -549,6 +873,47 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
+            EditorTool.PLACE_DOOR -> {
+                val selOpening = state.selectedOpening
+                if (selOpening != null && dragSnapshotBefore != null) {
+                    moveOpeningToNearestWall(selOpening, currentWorldPoint, state.rooms)
+                    return
+                }
+                val draft = state.draftOpeningPreview ?: return
+                val snap = PlanGeometry.findNearestWall(currentWorldPoint, state.rooms, 1.5f)
+                if (snap != null) {
+                    _uiState.update {
+                        it.copy(
+                            draftOpeningPreview = draft.copy(
+                                roomId = snap.roomId,
+                                wallSide = snap.wallSide,
+                                offsetRatio = snap.offsetRatio
+                            )
+                        )
+                    }
+                }
+            }
+
+            EditorTool.WALL_REMOVE -> {
+                val seg = wallDragSegment ?: return
+                val currRatio = PlanGeometry.projectPointAlongWallSegment(currentWorldPoint, seg)
+                val rMin = min(wallDragStartRatio, currRatio).coerceIn(0f, 0.96f)
+                val rMax = max(wallDragStartRatio, currRatio).coerceIn(0f, 1f)
+                val finalMax = if (rMax - rMin < 0.05f) (rMin + 0.05f).coerceAtMost(1f) else rMax
+                _uiState.update {
+                    it.copy(
+                        selectedWallTarget = SelectedWallTarget(
+                            isHorizontal = seg.isHorizontal,
+                            coordMeters = seg.coordMeters,
+                            fullStartMeters = seg.startMeters,
+                            fullEndMeters = seg.endMeters,
+                            selectionStartRatio = rMin,
+                            selectionEndRatio = finalMax
+                        )
+                    )
+                }
+            }
+
             EditorTool.DRAW_ROOM -> {
                 val start = drawStartWorld ?: return
                 val endX = DimensionFormatter.snapValue(currentWorldPoint.x, state.unitSystem, state.snapToGrid)
@@ -576,7 +941,44 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
-            EditorTool.PLACE_DOOR, EditorTool.PLACE_WINDOW -> Unit
+            EditorTool.PLACE_WINDOW -> Unit
+        }
+    }
+
+    private fun moveOpeningToNearestWall(
+        selOpening: OpeningItem,
+        currentWorldPoint: Offset,
+        rooms: List<RoomItem>
+    ) {
+        val snap = PlanGeometry.findNearestWall(currentWorldPoint, rooms, maxDistanceMeters = 1.2f)
+        if (snap != null) {
+            _uiState.update { s ->
+                s.copy(
+                    openings = s.openings.map {
+                        if (it.id == selOpening.id) {
+                            it.copy(
+                                roomId = snap.roomId,
+                                wallSide = snap.wallSide,
+                                offsetRatio = snap.offsetRatio
+                            )
+                        } else it
+                    }
+                )
+            }
+        } else {
+            val hostRoom = rooms.find { it.id == selOpening.roomId } ?: return
+            val newRatio = PlanGeometry.projectPointToWallRatio(
+                currentWorldPoint,
+                hostRoom,
+                selOpening.wallSide
+            )
+            _uiState.update { s ->
+                s.copy(
+                    openings = s.openings.map {
+                        if (it.id == selOpening.id) it.copy(offsetRatio = newRatio) else it
+                    }
+                )
+            }
         }
     }
 
@@ -588,6 +990,31 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 if (before != null && before != currentSnapshot()) {
                     pushUndoSnapshot(before)
                 }
+            }
+
+            EditorTool.PLACE_DOOR -> {
+                val before = dragSnapshotBefore
+                if (before != null && before != currentSnapshot()) {
+                    pushUndoSnapshot(before)
+                } else {
+                    val draft = state.draftOpeningPreview
+                    if (draft != null) {
+                        pushUndoSnapshot(currentSnapshot())
+                        _uiState.update {
+                            it.copy(
+                                openings = it.openings + draft,
+                                selection = Selection.Opening(draft.id),
+                                draftOpeningPreview = null,
+                                isDoorPanelOpen = false,
+                                statusBanner = null
+                            )
+                        }
+                    }
+                }
+            }
+
+            EditorTool.WALL_REMOVE -> {
+                wallDragSegment = null
             }
 
             EditorTool.DRAW_ROOM -> {
@@ -647,7 +1074,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
-            EditorTool.PLACE_DOOR, EditorTool.PLACE_WINDOW -> Unit
+            EditorTool.PLACE_WINDOW -> Unit
         }
 
         dragSnapshotBefore = null
@@ -656,6 +1083,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         activeResizeHandle = null
         drawStartWorld = null
         measureStartWorld = null
+        wallDragSegment = null
     }
 
     fun isDraggingCanvasItem(): Boolean {
@@ -664,7 +1092,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             EditorTool.DRAW_ROOM -> drawStartWorld != null
             EditorTool.MEASURE -> measureStartWorld != null
             EditorTool.SELECT -> dragSnapshotBefore != null
-            else -> false
+            EditorTool.PLACE_DOOR -> dragSnapshotBefore != null || state.draftOpeningPreview != null
+            EditorTool.WALL_REMOVE -> wallDragSegment != null
+            EditorTool.PLACE_WINDOW -> false
         }
     }
 
@@ -859,12 +1289,26 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         pushUndoSnapshot(currentSnapshot())
         val updated = sel.copy(
             kind = kind,
-            widthMeters = widthMeters.coerceIn(0.5f, 3.6f),
+            widthMeters = widthMeters.coerceIn(0.45f, 3.6f),
             swingInward = swingInward,
             swingFlip = swingFlip
         )
         _uiState.update { s ->
             s.copy(openings = s.openings.map { if (it.id == updated.id) updated else it })
+        }
+    }
+
+    fun deleteOpeningById(openingId: String) {
+        val exists = _uiState.value.openings.any { it.id == openingId }
+        if (!exists) return
+        pushUndoSnapshot(currentSnapshot())
+        _uiState.update { s ->
+            s.copy(
+                openings = s.openings.filterNot { it.id == openingId },
+                selection = if ((s.selection as? Selection.Opening)?.id == openingId) Selection.None else s.selection,
+                isDoorPanelOpen = false,
+                editingOpeningId = null
+            )
         }
     }
 
@@ -928,6 +1372,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 rooms = snap.rooms,
                 openings = snap.openings,
                 dimensions = snap.dimensions,
+                removedWalls = snap.removedWalls,
+                selectedWallTarget = null,
+                isDoorPanelOpen = false,
+                isWallRemovePanelOpen = false,
                 selection = Selection.None,
                 panOffset = Offset.Zero,
                 zoom = 0.85f,
@@ -957,6 +1405,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 rooms = snap.rooms,
                 openings = snap.openings,
                 dimensions = snap.dimensions,
+                removedWalls = snap.removedWalls,
+                selectedWallTarget = null,
+                isDoorPanelOpen = false,
+                isWallRemovePanelOpen = false,
                 selection = Selection.None,
                 statusBanner = "Opened \"${snap.planName}\""
             )

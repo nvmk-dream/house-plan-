@@ -200,7 +200,7 @@ fun SelectedElementBar(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Increase opening width")
                     }
-                    if (selectedOpening.kind == OpeningKind.DOOR_SINGLE || selectedOpening.kind == OpeningKind.DOOR_DOUBLE) {
+                    if (selectedOpening.kind != OpeningKind.DOOR_SLIDING && selectedOpening.kind != OpeningKind.WINDOW) {
                         IconButton(
                             onClick = onFlipDoorClick,
                             modifier = Modifier.testTag("flip_door_button")
@@ -211,9 +211,9 @@ fun SelectedElementBar(
                     if (selectedOpening.isDoor) {
                         IconButton(
                             onClick = onCycleDoorKind,
-                            modifier = Modifier.testTag("cycle_door_kind_button")
+                            modifier = Modifier.testTag("edit_door_button")
                         ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Change door style")
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit door")
                         }
                     }
                     IconButton(

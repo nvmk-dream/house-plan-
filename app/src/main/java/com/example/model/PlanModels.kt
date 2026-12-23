@@ -15,6 +15,7 @@ enum class EditorTool {
     DRAW_ROOM,
     PLACE_DOOR,
     PLACE_WINDOW,
+    WALL_REMOVE,
     MEASURE
 }
 
@@ -29,6 +30,8 @@ enum class OpeningKind(val label: String) {
     DOOR_SINGLE("Single Door"),
     DOOR_DOUBLE("Double Door"),
     DOOR_SLIDING("Sliding Door"),
+    DOOR_WOODEN("Wooden Door"),
+    DOOR_GLASS("Glass Door"),
     WINDOW("Window")
 }
 
@@ -173,12 +176,35 @@ data class DimensionLine(
     val lengthMeters: Float get() = hypot(endX - startX, endY - startY)
 }
 
+data class WallCut(
+    val id: String,
+    val isHorizontal: Boolean,
+    val coordMeters: Float,
+    val startMeters: Float,
+    val endMeters: Float
+)
+
+data class SelectedWallTarget(
+    val isHorizontal: Boolean,
+    val coordMeters: Float,
+    val fullStartMeters: Float,
+    val fullEndMeters: Float,
+    val selectionStartRatio: Float = 0f,
+    val selectionEndRatio: Float = 1f
+) {
+    val fullLengthMeters: Float get() = (fullEndMeters - fullStartMeters).coerceAtLeast(0f)
+    val cutStartMeters: Float get() = fullStartMeters + fullLengthMeters * selectionStartRatio
+    val cutEndMeters: Float get() = fullStartMeters + fullLengthMeters * selectionEndRatio
+    val cutLengthMeters: Float get() = (cutEndMeters - cutStartMeters).coerceAtLeast(0f)
+}
+
 data class PlanSnapshot(
     val planName: String,
     val landSize: LandSize,
     val rooms: List<RoomItem>,
     val openings: List<OpeningItem>,
-    val dimensions: List<DimensionLine>
+    val dimensions: List<DimensionLine>,
+    val removedWalls: List<WallCut> = emptyList()
 )
 
 sealed interface Selection {

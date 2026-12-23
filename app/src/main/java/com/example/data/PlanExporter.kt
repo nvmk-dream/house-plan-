@@ -136,7 +136,6 @@ object PlanExporter {
             val b = originY + room.bottom * scale
             fillPaint.color = (if (state.isBlueprintMode) room.type.fillDark else room.type.fillLight).toArgb()
             canvas.drawRect(l, t, r, b, fillPaint)
-            canvas.drawRect(l, t, r, b, wallPaint)
 
             val cx = (l + r) / 2f
             val cy = (t + b) / 2f
@@ -145,6 +144,14 @@ object PlanExporter {
             val hStr = DimensionFormatter.formatLengthCompact(room.height, state.unitSystem)
             val areaStr = DimensionFormatter.formatArea(room.areaSqMeters, state.unitSystem)
             canvas.drawText("$wStr × $hStr ($areaStr)", cx, cy + 20f, dimTextPaint)
+        }
+
+        PlanGeometry.computeRenderedWallSegments(state.rooms, state.removedWalls).forEach { seg ->
+            val x1 = originX + (if (seg.isHorizontal) seg.startMeters else seg.coordMeters) * scale
+            val y1 = originY + (if (seg.isHorizontal) seg.coordMeters else seg.startMeters) * scale
+            val x2 = originX + (if (seg.isHorizontal) seg.endMeters else seg.coordMeters) * scale
+            val y2 = originY + (if (seg.isHorizontal) seg.coordMeters else seg.endMeters) * scale
+            canvas.drawLine(x1, y1, x2, y2, wallPaint)
         }
 
         val roomMap = state.rooms.associateBy { it.id }
@@ -183,7 +190,7 @@ object PlanExporter {
                     strokeWidth = 3f
                 }
                 canvas.drawLine(sx, sy, ex, ey, winPaint)
-            } else if (op.kind == OpeningKind.DOOR_SINGLE) {
+            } else if (op.kind == OpeningKind.DOOR_SINGLE || op.kind == OpeningKind.DOOR_WOODEN || op.kind == OpeningKind.DOOR_GLASS) {
                 val dirN = if (op.swingInward) g.inwardNormal else g.inwardNormal * -1f
                 val hx = if (op.swingFlip) ex else sx
                 val hy = if (op.swingFlip) ey else sy
@@ -204,7 +211,24 @@ object PlanExporter {
                     false,
                     swingPaint
                 )
-                canvas.drawLine(hx, hy, ox, oy, leafPaint)
+                val customLeaf = Paint(leafPaint).apply {
+                    if (op.kind == OpeningKind.DOOR_WOODEN) {
+                        color = Color.parseColor("#92400E")
+                        strokeWidth = 6f
+                    } else if (op.kind == OpeningKind.DOOR_GLASS) {
+                        color = Color.parseColor("#0284C7")
+                        strokeWidth = 3.5f
+                    }
+                }
+                canvas.drawLine(hx, hy, ox, oy, customLeaf)
+            } else if (op.kind == OpeningKind.DOOR_DOUBLE) {
+                val dirN = if (op.swingInward) g.inwardNormal else g.inwardNormal * -1f
+                val lx = sx + dirN.x * hw
+                val ly = sy + dirN.y * hw
+                val rx = ex + dirN.x * hw
+                val ry = ey + dirN.y * hw
+                canvas.drawLine(sx, sy, lx, ly, leafPaint)
+                canvas.drawLine(ex, ey, rx, ry, leafPaint)
             } else {
                 canvas.drawLine(sx, sy, ex, ey, leafPaint)
             }

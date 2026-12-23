@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DoorFront
@@ -72,26 +73,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PlanExporter
 import com.example.model.DimensionFormatter
 import com.example.model.EditorTool
-import com.example.model.OpeningKind
 import com.example.model.RoomType
 
 private data class ToolNavItem(
     val tool: EditorTool,
     val label: String,
+    val contentDesc: String,
     val icon: ImageVector,
     val testTag: String
 )
 
 private val EditorTools = listOf(
-    ToolNavItem(EditorTool.SELECT, "Select", Icons.Rounded.NearMe, "tool_select"),
-    ToolNavItem(EditorTool.DRAW_ROOM, "Room", Icons.Rounded.Rectangle, "tool_room"),
-    ToolNavItem(EditorTool.PLACE_DOOR, "Door", Icons.Rounded.DoorFront, "tool_door"),
-    ToolNavItem(EditorTool.PLACE_WINDOW, "Window", Icons.Rounded.Window, "tool_window"),
-    ToolNavItem(EditorTool.MEASURE, "Measure", Icons.Rounded.Straighten, "tool_measure")
+    ToolNavItem(EditorTool.SELECT, "Select", "Select", Icons.Rounded.NearMe, "tool_select"),
+    ToolNavItem(EditorTool.DRAW_ROOM, "Room", "Draw Room", Icons.Rounded.Rectangle, "tool_room"),
+    ToolNavItem(EditorTool.PLACE_DOOR, "Door", "Door Selection", Icons.Rounded.DoorFront, "tool_door"),
+    ToolNavItem(EditorTool.PLACE_WINDOW, "Window", "Place Window", Icons.Rounded.Window, "tool_window"),
+    ToolNavItem(EditorTool.WALL_REMOVE, "Wall Cut", "Wall Remove", Icons.Rounded.ContentCut, "tool_wall_remove"),
+    ToolNavItem(EditorTool.MEASURE, "Measure", "Measure", Icons.Rounded.Straighten, "tool_measure")
 )
 
 @Composable
@@ -131,8 +134,16 @@ fun FloorPlanEditorScreen(
                             NavigationBarItem(
                                 selected = uiState.activeTool == item.tool,
                                 onClick = { viewModel.selectTool(item.tool) },
-                                icon = { Icon(item.icon, contentDescription = item.label) },
-                                label = { Text(item.label, maxLines = 1) },
+                                icon = { Icon(item.icon, contentDescription = item.contentDesc) },
+                                label = {
+                                    Text(
+                                        text = item.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 11.sp,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
@@ -158,8 +169,8 @@ fun FloorPlanEditorScreen(
                             NavigationRailItem(
                                 selected = uiState.activeTool == item.tool,
                                 onClick = { viewModel.selectTool(item.tool) },
-                                icon = { Icon(item.icon, contentDescription = item.label) },
-                                label = { Text(item.label) },
+                                icon = { Icon(item.icon, contentDescription = item.contentDesc) },
+                                label = { Text(item.label, maxLines = 1) },
                                 modifier = Modifier.testTag(item.testTag)
                             )
                         }
@@ -218,7 +229,7 @@ fun FloorPlanEditorScreen(
                             uiState = uiState,
                             onSelectRoomType = viewModel::setActiveRoomType,
                             onDropQuickRoom = viewModel::addQuickRoom,
-                            onSelectDoorKind = viewModel::setActiveDoorKind,
+                            onOpenDoorPanel = viewModel::openDoorPanelForCreate,
                             onDismissHint = viewModel::clearStatusBanner
                         )
                     }
@@ -286,41 +297,79 @@ fun FloorPlanEditorScreen(
                         }
                     }
 
-                    // 4. Bottom Contextual Selection Inspector
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.selectedRoom != null ||
+                    // 4. Bottom Docked Tool Panels & Contextual Selection Inspector (above Bottom Toolbar)
+                    val showDoorPanel = uiState.isDoorPanelOpen
+                    val showWallPanel = uiState.isWallRemovePanelOpen && !showDoorPanel
+                    val showSelectionBar = !showDoorPanel && !showWallPanel && (
+                        uiState.selectedRoom != null ||
                             uiState.selectedOpening != null ||
-                            uiState.selectedDimension != null,
-                        enter = slideInVertically { it / 2 } + fadeIn(),
-                        exit = slideOutVertically { it / 2 } + fadeOut(),
+                            uiState.selectedDimension != null
+                        )
+
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        SelectedElementBar(
-                            selectedRoom = uiState.selectedRoom,
-                            selectedOpening = uiState.selectedOpening,
-                            selectedDimension = uiState.selectedDimension,
-                            unitSystem = uiState.unitSystem,
-                            onEditRoomClick = { showRoomEditSheet = true },
-                            onDuplicateRoomClick = viewModel::duplicateSelectedRoom,
-                            onFlipDoorClick = viewModel::flipSelectedDoorSwing,
-                            onChangeOpeningWidth = { newW ->
-                                val op = uiState.selectedOpening ?: return@SelectedElementBar
-                                viewModel.updateSelectedOpening(op.kind, newW, op.swingInward, op.swingFlip)
-                            },
-                            onCycleDoorKind = {
-                                val op = uiState.selectedOpening ?: return@SelectedElementBar
-                                val nextKind = when (op.kind) {
-                                    OpeningKind.DOOR_SINGLE -> OpeningKind.DOOR_DOUBLE
-                                    OpeningKind.DOOR_DOUBLE -> OpeningKind.DOOR_SLIDING
-                                    OpeningKind.DOOR_SLIDING -> OpeningKind.DOOR_SINGLE
-                                    OpeningKind.WINDOW -> OpeningKind.WINDOW
-                                }
-                                viewModel.updateSelectedOpening(nextKind, op.widthMeters, op.swingInward, op.swingFlip)
-                            },
-                            onDeleteClick = viewModel::deleteSelection
-                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showDoorPanel,
+                            enter = slideInVertically { it / 2 } + fadeIn(),
+                            exit = slideOutVertically { it / 2 } + fadeOut()
+                        ) {
+                            DoorSelectionPanel(
+                                activeKind = uiState.activeDoorKind,
+                                activeWidthMeters = uiState.activeDoorWidthMeters,
+                                swingInward = uiState.activeDoorSwingInward,
+                                swingFlip = uiState.activeDoorSwingFlip,
+                                editingOpening = uiState.editingOpening,
+                                unitSystem = uiState.unitSystem,
+                                onSelectKind = viewModel::setActiveDoorKind,
+                                onClose = viewModel::closeDoorPanel,
+                                onAddDoor = viewModel::armAddDoor,
+                                onUpdateDoor = viewModel::applyDoorEdit,
+                                onDeleteOpening = viewModel::deleteOpeningById
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showWallPanel,
+                            enter = slideInVertically { it / 2 } + fadeIn(),
+                            exit = slideOutVertically { it / 2 } + fadeOut()
+                        ) {
+                            WallRemovePanel(
+                                selectedTarget = uiState.selectedWallTarget,
+                                unitSystem = uiState.unitSystem,
+                                onRangeChange = viewModel::updateSelectedWallRange,
+                                onRemoveClick = viewModel::removeSelectedWallSegment,
+                                onCancelClick = viewModel::cancelWallRemove
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showSelectionBar,
+                            enter = slideInVertically { it / 2 } + fadeIn(),
+                            exit = slideOutVertically { it / 2 } + fadeOut()
+                        ) {
+                            SelectedElementBar(
+                                selectedRoom = uiState.selectedRoom,
+                                selectedOpening = uiState.selectedOpening,
+                                selectedDimension = uiState.selectedDimension,
+                                unitSystem = uiState.unitSystem,
+                                onEditRoomClick = { showRoomEditSheet = true },
+                                onDuplicateRoomClick = viewModel::duplicateSelectedRoom,
+                                onFlipDoorClick = viewModel::flipSelectedDoorSwing,
+                                onChangeOpeningWidth = { newW ->
+                                    val op = uiState.selectedOpening ?: return@SelectedElementBar
+                                    viewModel.updateSelectedOpening(op.kind, newW, op.swingInward, op.swingFlip)
+                                },
+                                onCycleDoorKind = {
+                                    val op = uiState.selectedOpening ?: return@SelectedElementBar
+                                    viewModel.openDoorPanelForEdit(op)
+                                },
+                                onDeleteClick = viewModel::deleteSelection
+                            )
+                        }
                     }
                 }
             }
@@ -579,7 +628,7 @@ private fun ToolContextStrip(
     uiState: FloorPlanUiState,
     onSelectRoomType: (RoomType) -> Unit,
     onDropQuickRoom: (RoomType) -> Unit,
-    onSelectDoorKind: (OpeningKind) -> Unit,
+    onOpenDoorPanel: () -> Unit,
     onDismissHint: () -> Unit
 ) {
     when (uiState.activeTool) {
@@ -614,27 +663,24 @@ private fun ToolContextStrip(
         }
 
         EditorTool.PLACE_DOOR -> {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val doorKinds = listOf(
-                    OpeningKind.DOOR_SINGLE,
-                    OpeningKind.DOOR_DOUBLE,
-                    OpeningKind.DOOR_SLIDING
+            if (!uiState.isDoorPanelOpen) {
+                val widthLabel = DimensionFormatter.formatLengthCompact(uiState.activeDoorWidthMeters, uiState.unitSystem)
+                HintBanner(
+                    text = "Tap or drag along any wall to place ${uiState.activeDoorKind.label} ($widthLabel)",
+                    actionLabel = "Doors",
+                    onAction = onOpenDoorPanel
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    doorKinds.forEach { kind ->
-                        FilterChip(
-                            selected = uiState.activeDoorKind == kind,
-                            onClick = { onSelectDoorKind(kind) },
-                            label = { Text(kind.label) }
-                        )
-                    }
-                }
-                HintBanner(text = "Tap on any room wall to place a door")
             }
         }
 
         EditorTool.PLACE_WINDOW -> {
             HintBanner(text = "Tap on any room wall to place a window")
+        }
+
+        EditorTool.WALL_REMOVE -> {
+            if (uiState.selectedWallTarget == null) {
+                HintBanner(text = "Tap or drag along a wall in the plan to select its removal length")
+            }
         }
 
         EditorTool.MEASURE -> {
